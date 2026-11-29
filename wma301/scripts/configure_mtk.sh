@@ -29,7 +29,7 @@ for package in kmod-mediatek_hnat kmod-warp kmod-conninfra kmod-mt_wifi \
         exit 1
     }
 done
-for package in kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware; do
+for package in kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware bridger; do
     if grep -Fxq "CONFIG_PACKAGE_${package}=y" .config; then
         echo "Conflicting MediaTek package: $package" >&2
         exit 1
@@ -41,6 +41,7 @@ grep -Eq '^CONFIG_MTK_RT_FIRST_IF_RF_OFFSET=0x0+$' .config
 # Reuse the WMA301 system overlay and preserve the board's FIT upgrade hooks.
 WMA301_ENABLE_OTA=false python3 "$wma/scripts/stage_files.py" --overlay "$PWD/files"
 install -Dm755 "$wma/mtk/96-wma301-mtk-mac" files/etc/uci-defaults/96-wma301-mtk-mac
+install -Dm644 "$wma/mtk/12-wma301-mtk-bridge-nf.conf" files/etc/sysctl.d/12-wma301-mtk-bridge-nf.conf
 install -Dm755 target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh \
     files/lib/upgrade/platform.sh
 python3 "$wma/scripts/stage_unified_ota.py" \

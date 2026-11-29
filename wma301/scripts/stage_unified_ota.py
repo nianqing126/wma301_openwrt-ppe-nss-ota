@@ -49,6 +49,7 @@ def stage(overlay: Path, tag: str, build: int, device: str = "wma301") -> None:
                 raise ValueError(f"missing or colliding staged OTA file: {source} -> {dest}")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, target)
+    (overlay / "etc/init.d/ppe-update").chmod(0o755)
 
     # Use the shared LuCI panel unchanged, including the optional scheduled
     # update settings. Device-specific NAND checks remain in the backend.

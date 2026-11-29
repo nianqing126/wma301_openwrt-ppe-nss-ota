@@ -1,0 +1,42 @@
+diff -Naur a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c	2026-11-30 03:52:09.811032494 +0800
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c	2026-11-30 03:52:09.828510348 +0800
+@@ -1394,8 +1394,10 @@
+ 	hnat_hw_set_dft_cport(ppe_id);
+ 	hnat_hw_set_prot_3t(ppe_id);
+ 
+-	hnat_priv->g_ppdev = dev_get_by_name(&init_net, hnat_priv->ppd);
+-	hnat_priv->g_wandev = dev_get_by_name(&init_net, hnat_priv->wan);
++	if (!hnat_priv->g_ppdev)
++		hnat_priv->g_ppdev = dev_get_by_name(&init_net, hnat_priv->ppd);
++	if (!hnat_priv->g_wandev)
++		hnat_priv->g_wandev = dev_get_by_name(&init_net, hnat_priv->wan);
+ 
+ 	dev_info(hnat_priv->dev, "PPE%d hwnat start\n", ppe_id);
+ 
+diff -Naur a/net/core/skbuff.c b/net/core/skbuff.c
+--- a/net/core/skbuff.c	2026-11-30 03:52:09.808529863 +0800
++++ b/net/core/skbuff.c	2026-11-30 03:52:09.827690097 +0800
+@@ -82,6 +82,9 @@
+ #include <net/page_pool/helpers.h>
+ #include <net/psp/types.h>
+ #include <net/dropreason.h>
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++#include <net/ra_nat.h>
++#endif
+ 
+ #include <linux/uaccess.h>
+ #include <trace/events/skb.h>
+@@ -2276,6 +2279,12 @@
+ 	       skb_shinfo(skb),
+ 	       offsetof(struct skb_shared_info, frags[skb_shinfo(skb)->nr_frags]));
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++	/* Copy FOE_INFO to the headroom start when space is available. */
++	if (nhead && skb_headroom(skb) >= FOE_INFO_LEN)
++		memcpy(data, skb->head, FOE_INFO_LEN);
++#endif
++
+ 	/*
+ 	 * if shinfo is shared we must drop the old head gracefully, but if it
+ 	 * is not we can just drop the old head and let the existing refcount

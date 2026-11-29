@@ -7,7 +7,7 @@
 		hnat@15100000 {
 			compatible = "mediatek,mtk-hnat_v4";
 			reg = <0 0x15100000 0 0x80000>;
-			resets = <&ethsys 0>;
+			resets = <&ethsysrst 0>;
 			reset-names = "mtketh";
 			mtketh-soc = <&eth>;
 			mtketh-wan = "wan";
@@ -15,6 +15,7 @@
 			mtketh-lan = "lan";
 			mtketh-max-gmac = <1>;
 			mtketh-ppe-num = <2>;
+			ext-devices-prefix = "wwan", "usb", "eth";
 		};
 
 		wdma@15104800 {
@@ -30,7 +31,9 @@
 };
 
 &ethsys {
-	reset-controller {
+	compatible = "mediatek,mt7981-ethsys", "syscon", "simple-mfd";
+
+	ethsysrst: reset-controller {
 		compatible = "ti,syscon-reset";
 		#reset-cells = <1>;
 		ti,reset-bits = <0x34 4 0x34 4 0x34 4
@@ -61,6 +64,8 @@
 &wo_dlm0 {
 	compatible = "mediatek,wocpu_dlm", "mediatek,mt7986-wo-dlm", "syscon";
 	reg = <0 0x151e8000 0 0x2000>, <0 0x151f8000 0 0x2000>;
+	resets = <&ethsysrst 0>;
+	reset-names = "wocpu_rst";
 };
 
 &wo_ilm0 {

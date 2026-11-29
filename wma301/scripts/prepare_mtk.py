@@ -15,7 +15,7 @@ BASE = "73bc086a62f951d96e5d7404f04c4d73e141cad2"
 CHASEY = "458d2f7e9295ee3709dc4f0d5ca5fabbd4cc1863"
 VENDOR_PATCHES = (
     5102, 5103, 5104, 5105, 5107, 5108, 5109, 5111, 5112, 5114, 5115, 5116,
-    5118, 5202, 5203, 5204,
+    5118, 5201, 5202, 5203, 5204,
 )
 DRIVERS = ("conninfra", "warp", "mt_wifi", "wifi-profile")
 APPLICATIONS = ("datconf", "l1parser", "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg")
@@ -81,6 +81,11 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
     for patch in sorted((vendor_iwinfo / "patches").glob("000*.patch")):
         copy_path(patch, iwinfo / "patches" / patch.name)
     copy_path(vendor_iwinfo / "src", iwinfo / "src")
+    wtools = upstream / "package/network/utils/wireless-tools"
+    vendor_wtools = vendor / "package/network/utils/wireless-tools"
+    for name in ("006-fix-iwconfig-rate-print-format.patch",
+                 "007-iwconfig_cannot_show_32_bytes_ssid.patch"):
+        copy_path(vendor_wtools / "patches" / name, wtools / "patches" / name)
     copy_path(aurora, upstream / "package/luci-theme-aurora",
               ignore=shutil.ignore_patterns(".git", ".github"))
     change(upstream / "package/luci-theme-aurora/Makefile",

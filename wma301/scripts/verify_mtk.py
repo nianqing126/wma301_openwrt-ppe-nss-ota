@@ -22,7 +22,7 @@ DRIVERS = {
     "kmod-mediatek_hnat", "kmod-warp", "kmod-conninfra", "kmod-mt_wifi",
     "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg", "iwinfo-ucode",
 }
-STOCK_WIFI = {"kmod-mt7915e", "kmod-mt7981-firmware", "mt7981-wo-firmware"}
+STOCK_WIFI = {"kmod-mt7915e", "kmod-mt7981-firmware", "mt7981-wo-firmware", "bridger"}
 
 
 def mt7981_binding(image: Path) -> None:
@@ -56,7 +56,8 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         rootfs = Path(work) / "rootfs.squashfs"
         rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
         for name in ("etc/immortal-ppe-ota-release", "usr/sbin/ppe-update",
-                     "usr/libexec/ppe-update-wma301-preflight"):
+                     "usr/libexec/ppe-update-wma301-preflight",
+                     "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
             require(actual == (overlay / name).read_bytes(), f"wrong FIT payload for {name}")
 
@@ -65,6 +66,10 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         require(f"DISTRIB_REVISION='{revision}'" in release.splitlines(),
                 "system revision does not match the verified upstream version")
 
+        detailed = subprocess.check_output([str(tool), "-ll", str(rootfs)], text=True)
+        require(any(line.startswith("-rwxr-xr-x ") and line.endswith(" squashfs-root/etc/init.d/ppe-update")
+                    for line in detailed.splitlines()),
+                "OTA init script etc/init.d/ppe-update is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
         modules = {
             Path(line).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
