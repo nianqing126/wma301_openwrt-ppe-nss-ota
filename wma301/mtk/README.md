@@ -38,3 +38,13 @@ python3 ota/wma301/scripts/verify_mtk.py --upstream immortalwrt --output wma301-
 ```
 
 测试产物使用和原版一致的 WMA301 v2.x sysupgrade FIT、设备标识、OTA 通道和单 UBI 四卷布局。恢复 FIT 供内存启动检查。持久升级镜像适用于已完成单 UBI 四卷迁移的设备。
+
+## 原厂驱动构建与分阶段真机验证
+
+GitHub Actions 工作流 `wma301-mtk.yml` 使用固定版本的源码和 feeds，输出完整固件及三个 RAM 测试镜像。手动构建时，在 feeds update 之前将 `ota/wma301/mtk/feeds.conf` 复制为 `immortalwrt/feeds.conf`。校验完整固件后执行下列命令生成三个阶段的镜像，宿主机需要安装 device-tree-compiler 提供的 fdtput。
+
+```sh
+python3 ota/wma301/scripts/mtk_ram_stages.py --upstream immortalwrt --output wma301-ram
+```
+
+三个目录中的 ITB 都通过 U-Boot 内存启动，按 RAMBOOT.md 的方法载入。每个阶段独立重启，使用相同 LAN 口和电脑。先在 `01-lan` 检查 DHCP、ARP 和管理地址，再在 `02-hnat` 重复检查，并验证 LAN 到 WAN 的双向流量和 PPE 流表。最后在 `03-full` 检查有线回归、双频关联和无线到有线的转发。仅收到 DHCP 租约不足以验证硬件卸载。三个阶段均通过后，再验证已迁移到单 UBI 四卷布局设备的 NAND 启动和 OTA。
