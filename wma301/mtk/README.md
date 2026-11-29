@@ -32,7 +32,7 @@ python3 ota/wma301/scripts/prepare_mtk.py --upstream immortalwrt --vendor chasey
     fi
 )
 ota/wma301/scripts/configure_mtk.sh immortalwrt r43519-73bc086a62 "$(date -u +%s)"
-make -C immortalwrt -j16 V=s
+make -C immortalwrt -j16 V=s REVISION="$(cat immortalwrt/.wma301-mtk-revision)"
 python3 ota/wma301/scripts/verify_mtk.py --upstream immortalwrt --output wma301-mtk-test
 (cd wma301-mtk-test && sha256sum -c sha256sums)
 ```

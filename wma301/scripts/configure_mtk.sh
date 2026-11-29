@@ -48,3 +48,4 @@ python3 "$wma/scripts/stage_unified_ota.py" \
 
 printf '%s\n' "$tag" > .wma301-mtk-tag
 printf '%s\n' "$build" > .wma301-mtk-build
+printf '%s\n' "$revision" > .wma301-mtk-revision

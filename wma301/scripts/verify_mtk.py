@@ -46,7 +46,7 @@ def mt7981_binding(image: Path) -> None:
             "Wi-Fi EEPROM must reference the read-only ART partition at offset 0")
 
 
-def verify_rootfs(image: Path, tool: Path, overlay: Path) -> None:
+def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None:
     buf = image.read_bytes()
     size, nodes = parse_fit(buf)
     with TemporaryDirectory() as work:
@@ -56,6 +56,11 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path) -> None:
                      "usr/libexec/ppe-update-wma301-preflight"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
             require(actual == (overlay / name).read_bytes(), f"wrong FIT payload for {name}")
+
+        release = subprocess.check_output(
+            [str(tool), "-cat", str(rootfs), "etc/openwrt_release"], text=True)
+        require(f"DISTRIB_REVISION='{revision}'" in release.splitlines(),
+                "system revision does not match the verified upstream version")
 
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
         modules = {
@@ -79,7 +84,14 @@ def bundle(tree: Path, output: Path) -> None:
     selected = set(read_packages(HERE / "configs/official-packages.txt"))
     expected = DRIVERS | {item for item in selected if not item.startswith("-")}
     excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
-    installed = dict(line.split(maxsplit=1) for line in manifest.read_text().splitlines() if line.strip())
+    revision = (tree / ".wma301-mtk-revision").read_text().strip()
+    installed = {}
+    for line in manifest.read_text().splitlines():
+        if not line.strip():
+            continue
+        name, separator, version = line.partition(" - ")
+        require(bool(name and separator and version), f"invalid package manifest line: {line}")
+        installed[name] = version
     require(not (expected - installed.keys()), f"missing installed packages: {sorted(expected - installed.keys())}")
     require(not excluded.intersection(installed), f"unexpected packages: {sorted(excluded.intersection(installed))}")
     require(installed[PACKAGE_NAME] == PACKAGE_VERSION, "unexpected Aurora package version")
@@ -92,6 +104,8 @@ def bundle(tree: Path, output: Path) -> None:
         [str(tools / "fwtool"), "-q", "-i", "-", str(image)]))
     require({board.decode() for board in BOARDS} <= set(metadata["supported_devices"]),
             "sysupgrade metadata does not allow both WMA301 revisions")
+    require(metadata["version"]["revision"] == revision,
+            "FIT revision does not match the verified upstream version")
     report = verify_one(image, True)
     mt7981_binding(image)
     recovery = sorted(images.glob("*tplink_wma301-v2*recovery.itb"))
@@ -109,13 +123,14 @@ def bundle(tree: Path, output: Path) -> None:
             and (overlay / "usr/libexec/ppe-update-wma301-preflight").is_file(),
             "WMA301 NAND/UBI OTA preflight missing")
 
-    verify_rootfs(image, tools / "unsquashfs4", overlay)
+    verify_rootfs(image, tools / "unsquashfs4", overlay, revision)
     output.mkdir(parents=True, exist_ok=True)
     for path in (image, manifest, recovery[0], apks[0]):
         shutil.copy2(path, output / path.name)
     provenance = {
         "build": "wma301-mt7981-vendor-full-source",
         "immortalwrt_sha": upstream,
+        "immortalwrt_revision": revision,
         "chasey_sha": CHASEY,
         "aurora_sha": COMMIT,
         "local_sha": head(HERE.parent),
