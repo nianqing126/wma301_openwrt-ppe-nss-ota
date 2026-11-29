@@ -16,7 +16,7 @@ from official_builder import read_packages
 from pack_unified_ota import BANNED, load_shared, require, sha256
 from prepare import HERE
 from prepare_mtk import BASE, CHASEY, head
-from verify import extract, verify_one
+from verify import BOARDS, extract, verify_one
 
 DRIVERS = {
     "kmod-mediatek_hnat", "kmod-warp", "kmod-conninfra", "kmod-mt_wifi",
@@ -85,6 +85,13 @@ def bundle(tree: Path, output: Path) -> None:
     require(installed[PACKAGE_NAME] == PACKAGE_VERSION, "unexpected Aurora package version")
     apks = list((tree / "bin").glob(f"**/{PACKAGE_NAME}-{PACKAGE_VERSION}.apk"))
     require(len(apks) == 1, "expected one native Aurora APK")
+    require(1_000_000 < image.stat().st_size < 96 * 1024 * 1024,
+            "sysupgrade FIT size is outside the existing WMA301 envelope")
+    tools = tree / "staging_dir/host/bin"
+    metadata = json.loads(subprocess.check_output(
+        [str(tools / "fwtool"), "-q", "-i", "-", str(image)]))
+    require({board.decode() for board in BOARDS} <= set(metadata["supported_devices"]),
+            "sysupgrade metadata does not allow both WMA301 revisions")
     report = verify_one(image, True)
     mt7981_binding(image)
     recovery = sorted(images.glob("*tplink_wma301-v2*recovery.itb"))
@@ -102,7 +109,7 @@ def bundle(tree: Path, output: Path) -> None:
             and (overlay / "usr/libexec/ppe-update-wma301-preflight").is_file(),
             "WMA301 NAND/UBI OTA preflight missing")
 
-    verify_rootfs(image, tree / "staging_dir/host/bin/unsquashfs4", overlay)
+    verify_rootfs(image, tools / "unsquashfs4", overlay)
     output.mkdir(parents=True, exist_ok=True)
     for path in (image, manifest, recovery[0], apks[0]):
         shutil.copy2(path, output / path.name)
