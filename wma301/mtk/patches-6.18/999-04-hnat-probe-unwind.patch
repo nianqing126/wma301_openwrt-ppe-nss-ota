@@ -1,0 +1,39 @@
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+@@ -1736,6 +1736,11 @@
+ 	.func   = mtk_hqos_ptype_cb,
+ };
+ 
++static void hnat_put_eth_device(void *dev)
++{
++	put_device(dev);
++}
++
+ static int hnat_probe(struct platform_device *pdev)
+ {
+ 	int i;
+@@ -1790,9 +1795,12 @@
+ 		goto err_out2;
+ 	}
+ 
++	err = devm_add_action_or_reset(&pdev->dev, hnat_put_eth_device, &eth_pdev->dev);
++	if (err)
++		return err;
++
+ 	hnat_priv->eth = platform_get_drvdata(eth_pdev);
+ 	if (!hnat_priv->eth) {
+-		put_device(&eth_pdev->dev);
+ 		err = -EPROBE_DEFER;
+ 		goto err_out2;
+ 	}
+@@ -2011,9 +2019,9 @@
+ 		ext_if_del(ext_entry);
+ 		kfree(ext_entry);
+ 	}
+-err_out2:
+ 	for (i = 0; i < MAX_PPE_NUM; i++)
+ 		mtk_set_ppe_pse_port_state(i, false);
++err_out2:
+ 	return err;
+ }
+ 
