@@ -11,6 +11,7 @@
 			reset-names = "mtketh";
 			mtketh-soc = <&eth>;
 			mtketh-wan = "wan";
+			mtkdsa-wan-port = <3>;
 			mtketh-lan = "lan";
 			mtketh-max-gmac = <1>;
 			mtketh-ppe-num = <2>;

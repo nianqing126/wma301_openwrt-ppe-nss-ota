@@ -36,6 +36,9 @@ def mt7981_binding(image: Path) -> None:
             "incorrect Ethernet PPE/WED ownership")
     require(dts["/soc/hnat@15100000"]["compatible"] == b"mediatek,mtk-hnat_v4\0",
             "HNAT platform node missing")
+    wan, = [v for path, v in dts.items() if "/ports/port@" in path and v.get("label") == b"wan\0"]
+    require(dts["/soc/hnat@15100000"].get("mtkdsa-wan-port") == wan["reg"],
+            "HNAT WAN port must match the MT7531 switch port")
     require(dts["/soc/wed@15010000"]["compatible"] == b"mediatek,wed\0",
             "vendor WARP node missing")
     wifi = dts["/soc/wifi@18000000"]

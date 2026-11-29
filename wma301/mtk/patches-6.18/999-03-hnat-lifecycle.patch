@@ -1,0 +1,65 @@
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+@@ -1685,6 +1685,7 @@
+ {
+ 	u32 foe_table_sz, foe_mib_tb_sz, ppe_id = 0;
+ 	int i;
++	bool forward;
+ 
+ 	unregister_netevent_notifier(&nf_hnat_netevent_nb);
+ 	hnat_neigh_update_cleanup();
+@@ -1721,9 +1722,10 @@
+ 			mtk_set_ppe_pse_port_state(i, false);
+ 	}
+ 
+-	set_gmac_ppe_fwd(NR_GMAC1_PORT, 1);
+-	set_gmac_ppe_fwd(NR_GMAC2_PORT, 1);
+-	set_gmac_ppe_fwd(NR_GMAC3_PORT, 1);
++	forward = READ_ONCE(hook_toggle);
++	set_gmac_ppe_fwd(NR_GMAC1_PORT, forward);
++	set_gmac_ppe_fwd(NR_GMAC2_PORT, forward);
++	set_gmac_ppe_fwd(NR_GMAC3_PORT, forward);
+ 	register_netevent_notifier(&nf_hnat_netevent_nb);
+ 
+ 	return 0;
+@@ -1967,9 +1969,9 @@
+ 	if (err)
+ 		goto err_out;
+ 
++	hnat_neigh_update_init();
+ 	register_netdevice_notifier(&nf_hnat_netdevice_nb);
+ 	register_netevent_notifier(&nf_hnat_netevent_nb);
+-	hnat_neigh_update_init();
+ 
+ 	if (hnat_priv->data->mcast) {
+ 		for (i = 0; i < CFG_PPE_NUM; i++)
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+@@ -644,13 +644,11 @@
+ void hnat_neigh_update_cleanup(void)
+ {
+ 	struct hnat_neigh_update_event *entry, *tmp;
+-	int is_pending;
+-
+-	 /* Take lock first to prevent new entries */
++
++
++	/* Producers have been unregistered. Drain running work before teardown. */
++	cancel_delayed_work_sync(&hnat_priv->neigh_update.work);
+ 	spin_lock_bh(&hnat_priv->neigh_update.lock);
+-
+-	/* Check if work is pending while holding lock */
+-	is_pending = delayed_work_pending(&hnat_priv->neigh_update.work);
+ 
+ 	/* Clear the list */
+ 	list_for_each_entry_safe(entry, tmp, &hnat_priv->neigh_update.head, list) {
+@@ -660,9 +658,6 @@
+ 	hnat_priv->neigh_update.pending_cnt = 0;
+ 	spin_unlock_bh(&hnat_priv->neigh_update.lock);
+ 
+-	/* Cancel work after clearing list */
+-	if (is_pending)
+-		cancel_delayed_work_sync(&hnat_priv->neigh_update.work);
+ }
+ 
+ void hnat_neigh_update_work_handler(struct work_struct *work)
