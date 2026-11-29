@@ -1,0 +1,102 @@
+diff --git a/mt_wifi/embedded/ap/ap_cfg.c b/mt_wifi/embedded/ap/ap_cfg.c
+index 604269d..2f29742 100644
+--- a/mt_wifi/embedded/ap/ap_cfg.c
++++ b/mt_wifi/embedded/ap/ap_cfg.c
+@@ -27,6 +27,11 @@
+ 
+ #include "rt_config.h"
+ 
++#ifdef MGMT_TXPWR_CTRL
++INT wtbl_update_pwr_offset(RTMP_ADAPTER *ad, struct wifi_dev *wdev);
++#endif
++
++
+ #ifdef RLM_CAL_CACHE_SUPPORT
+ #include "phy/rlm_cal_cache.h"
+ #endif /* RLM_CAL_CACHE_SUPPORT */
+diff --git a/mt_wifi/embedded/common/hif_pci.c b/mt_wifi/embedded/common/hif_pci.c
+index abdbb1c..4212b98 100644
+--- a/mt_wifi/embedded/common/hif_pci.c
++++ b/mt_wifi/embedded/common/hif_pci.c
+@@ -15,6 +15,7 @@
+ 
+ */
+ 
++#include <linux/page_frag_cache.h>
+ #include "rt_config.h"
+ #include "common/link_list.h"
+ #include "multi_hif.h"
+@@ -4953,16 +4954,8 @@ static VOID pci_reset_txrx_ring_mem(void *hdev_ctrl)
+ 		NdisZeroMemory(rx_ring->Cell, RxRingSize * sizeof(RTMP_DMACB));
+ 
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(4, 3, 0)
+-		if (rx_ring->buf_type == DYNAMIC_PAGE_ALLOC) {
+-
+-			if (rx_ring->rx_page.va) {
+-				struct page *page;
+-
+-				page = virt_to_page(rx_ring->rx_page.va);
+-				rx_page_frag_cache_drain(page, rx_ring->rx_page.pagecnt_bias);
+-				NdisZeroMemory(&rx_ring->rx_page, sizeof(rx_ring->rx_page));
+-			}
+-		}
++		if (rx_ring->buf_type == DYNAMIC_PAGE_ALLOC)
++			page_frag_cache_drain(&rx_ring->rx_page);
+ #endif
+ 
+ 	}
+diff --git a/mt_wifi/embedded/include/rtmp_timer.h b/mt_wifi/embedded/include/rtmp_timer.h
+index 43ecf77..b56b3e8 100644
+--- a/mt_wifi/embedded/include/rtmp_timer.h
++++ b/mt_wifi/embedded/include/rtmp_timer.h
+@@ -117,7 +117,7 @@ void RtmpTimerQInit(struct _RTMP_ADAPTER *pAd);
+ #define BUILD_TIMER_FUNCTION(_func)										\
+ 	void rtmp_timer_##_func(struct timer_list *_timer)										\
+ 	{																			\
+-		PRALINK_TIMER_STRUCT	_pTimer = from_timer(_pTimer,_timer,_timer);				\
++		PRALINK_TIMER_STRUCT	_pTimer = timer_container_of(_pTimer,_timer,_timer);				\
+ 		RTMP_TIMER_TASK_ENTRY	*_pQNode;										\
+ 		RTMP_ADAPTER			*_pAd;											\
+ 		\
+@@ -154,7 +154,7 @@ void RtmpTimerQInit(struct _RTMP_ADAPTER *pAd);
+ #define BUILD_TIMER_FUNCTION(_func)										\
+ void rtmp_timer_##_func(struct timer_list *_timer)										\
+ {																			\
+-	PRALINK_TIMER_STRUCT	pTimer = from_timer(pTimer,_timer,TimerObj);				\
++	PRALINK_TIMER_STRUCT	pTimer = timer_container_of(pTimer,_timer,TimerObj);				\
+ 																			\
+ 	_func(NULL, (PVOID) pTimer->cookie, NULL, pTimer); 							\
+ 	if (pTimer->Repeat)														\
+diff --git a/mt_wifi/os/linux/rt_linux.c b/mt_wifi/os/linux/rt_linux.c
+index 662e11c..8f29c9f 100644
+--- a/mt_wifi/os/linux/rt_linux.c
++++ b/mt_wifi/os/linux/rt_linux.c
+@@ -380,7 +380,7 @@ static inline VOID __RTMP_OS_Del_Timer(
+ 	OUT BOOLEAN *pCancelled)
+ {
+ 	if (timer_pending(pTimer))
+-		*pCancelled = del_timer_sync(pTimer);
++		*pCancelled = timer_delete_sync(pTimer);
+ 	else
+ 		*pCancelled = TRUE;
+ }
+diff --git a/mt_wifi_ap/Makefile b/mt_wifi_ap/Makefile
+index 556ffcb..cecdb5e 100644
+--- a/mt_wifi_ap/Makefile
++++ b/mt_wifi_ap/Makefile
+@@ -17,7 +17,7 @@ EXTRA_CFLAGS = -I$(WIFI_DRV_PATH)/mt_wifi/include \
+ 				-I$(WIFI_DRV_PATH)/../warp/mcu
+ 
+ ifeq ($(CONFIG_SUPPORT_OPENWRT),y)
+-GLOBAL_DEFINES = include/uapi/linux/wapp
++GLOBAL_DEFINES = $(srctree)/include/uapi/linux/wapp
+ EXTRA_CFLAGS +=	-I$(GLOBAL_DEFINES)
+ endif
+ 
+@@ -3040,3 +3040,6 @@ endif
+ MODULE_FLAGS=$(EXTRA_CFLAGS)
+ export MODULE_FLAGS
+ obj-m+=$(SRC_EMBEDDED_DIR)/plug_in/
++
++# Modern kbuild consumes locally defined compiler flags via ccflags-y.
++ccflags-y += $(EXTRA_CFLAGS)

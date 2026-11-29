@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Verify the full-source MT7981 FIT and assemble local unified OTA artifacts."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+
+from aurora import COMMIT, PACKAGE_NAME, PACKAGE_VERSION
+from fit_inspect import parse_fit, text_prop
+from official_builder import read_packages
+from pack_unified_ota import BANNED, load_shared, require, sha256
+from prepare import HERE
+from prepare_mtk import BASE, CHASEY, head
+from verify import extract, verify_one
+
+DRIVERS = {
+    "kmod-mediatek_hnat", "kmod-warp", "kmod-conninfra", "kmod-mt_wifi",
+    "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg", "iwinfo-ucode",
+}
+STOCK_WIFI = {"kmod-mt7915e", "kmod-mt7981-firmware", "mt7981-wo-firmware"}
+
+
+def mt7981_binding(image: Path) -> None:
+    buf = image.read_bytes()
+    size, nodes = parse_fit(buf)
+    default = text_prop(nodes["/configurations"]["default"])
+    fdt_name = text_prop(nodes[f"/configurations/{default}"]["fdt"])
+    _, dts = parse_fit(extract(buf, size, nodes, fdt_name))
+    eth = dts["/soc/ethernet@15100000"]
+    require("mediatek,vendor-hnat" in eth and "mediatek,wed" not in eth,
+            "incorrect Ethernet PPE/WED ownership")
+    require(dts["/soc/hnat@15100000"]["compatible"] == b"mediatek,mtk-hnat_v4\0",
+            "HNAT platform node missing")
+    require(dts["/soc/wed@15010000"]["compatible"] == b"mediatek,wed\0",
+            "vendor WARP node missing")
+    wifi = dts["/soc/wifi@18000000"]
+    require(wifi["compatible"] == b"mediatek,wbsys\0", "vendor Wi-Fi node missing")
+    art = [p for p in dts.values() if p.get("label") == b"art\0"]
+    require(len(art) == 1 and
+            wifi.get("mediatek,mtd-eeprom") == art[0].get("phandle", b"") + struct.pack(">I", 0),
+            "Wi-Fi EEPROM must reference the read-only ART partition at offset 0")
+
+
+def verify_rootfs(image: Path, tool: Path, overlay: Path) -> None:
+    buf = image.read_bytes()
+    size, nodes = parse_fit(buf)
+    with TemporaryDirectory() as work:
+        rootfs = Path(work) / "rootfs.squashfs"
+        rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
+        for name in ("etc/immortal-ppe-ota-release", "usr/sbin/ppe-update",
+                     "usr/libexec/ppe-update-wma301-preflight"):
+            actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
+            require(actual == (overlay / name).read_bytes(), f"wrong FIT payload for {name}")
+
+        inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
+        modules = {
+            Path(line).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
+            for line in inventory.splitlines() if line.startswith("squashfs-root/lib/modules/")
+        }
+        expected = {"mt_wifi.ko", "mtk_warp.ko", "mtk_warp_proxy.ko",
+                    "conninfra.ko", "mtkhnat.ko"}
+        require(expected <= modules, f"missing FIT modules: {sorted(expected - modules)}")
+        require("mt7915e.ko" not in modules, "upstream Wi-Fi module conflicts with mt_wifi")
+
+
+def bundle(tree: Path, output: Path) -> None:
+    upstream = head(tree)
+    require(upstream == BASE, "wrong ImmortalWrt source")
+    shared = load_shared()
+    spec = shared.device_spec("wma301")
+    images = tree / "bin/targets/mediatek/filogic"
+    image = images / spec["image"]
+    manifest = images / spec["manifest"]
+    selected = set(read_packages(HERE / "configs/official-packages.txt"))
+    expected = DRIVERS | {item for item in selected if not item.startswith("-")}
+    excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
+    installed = dict(line.split(maxsplit=1) for line in manifest.read_text().splitlines() if line.strip())
+    require(not (expected - installed.keys()), f"missing installed packages: {sorted(expected - installed.keys())}")
+    require(not excluded.intersection(installed), f"unexpected packages: {sorted(excluded.intersection(installed))}")
+    require(installed[PACKAGE_NAME] == PACKAGE_VERSION, "unexpected Aurora package version")
+    apks = list((tree / "bin").glob(f"**/{PACKAGE_NAME}-{PACKAGE_VERSION}.apk"))
+    require(len(apks) == 1, "expected one native Aurora APK")
+    report = verify_one(image, True)
+    mt7981_binding(image)
+    recovery = sorted(images.glob("*tplink_wma301-v2*recovery.itb"))
+    require(len(recovery) == 1, "expected one recovery FIT")
+    recovery_report = verify_one(recovery[0], False)
+    mt7981_binding(recovery[0])
+
+    tag = (tree / ".wma301-mtk-tag").read_text().strip()
+    build = int((tree / ".wma301-mtk-build").read_text())
+    overlay = tree / "files"
+    release = (overlay / "etc/immortal-ppe-ota-release").read_text().splitlines()
+    require({f"OTA_TAG={tag}", f"OTA_BUILD={build}", f"OTA_CHANNEL={spec['channel']}"}
+            <= set(release), "incorrect embedded OTA identity")
+    require("ppe-update-wma301-preflight" in (overlay / "usr/sbin/ppe-update").read_text()
+            and (overlay / "usr/libexec/ppe-update-wma301-preflight").is_file(),
+            "WMA301 NAND/UBI OTA preflight missing")
+
+    verify_rootfs(image, tree / "staging_dir/host/bin/unsquashfs4", overlay)
+    output.mkdir(parents=True, exist_ok=True)
+    for path in (image, manifest, recovery[0], apks[0]):
+        shutil.copy2(path, output / path.name)
+    provenance = {
+        "build": "wma301-mt7981-vendor-full-source",
+        "immortalwrt_sha": upstream,
+        "chasey_sha": CHASEY,
+        "aurora_sha": COMMIT,
+        "local_sha": head(HERE.parent),
+        "feeds": {p.name: head(p) for p in sorted((tree / "feeds").iterdir()) if (p / ".git").exists()},
+        "build_config_sha256": sha256(tree / ".config"),
+        "hardware_validation": "NOT_TESTED",
+    }
+    (output / "manifest.json").write_text(
+        json.dumps({**provenance, "outputs": [report, recovery_report]}, indent=2) + "\n")
+    shared.metadata(tag=tag, build=build, upstream=upstream, ppe="",
+                    image=output / image.name, manifest=output / manifest.name,
+                    output=output / "ota.json", source_commit=provenance["local_sha"],
+                    device="wma301")
+    assets = (image.name, manifest.name, recovery[0].name, apks[0].name,
+              "manifest.json", "ota.json")
+    (output / "sha256sums").write_text("".join(
+        f"{sha256(output / name)}  {name}\n" for name in assets))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--upstream", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    a = p.parse_args()
+    bundle(a.upstream.resolve(), a.output.resolve())

@@ -1,0 +1,150 @@
+diff --git a/mcu/warp_wo.c b/mcu/warp_wo.c
+index d4b15d7..a40c4ac 100644
+--- a/mcu/warp_wo.c
++++ b/mcu/warp_wo.c
+@@ -19,6 +19,7 @@
+ #include "warp_woif.h"
+ #include "warp_meminfo_list.h"
+ 
++#include <linux/page_frag_cache.h>
+ #include <linux/version.h>
+ #if defined(CONFIG_MTK_AEE_FEATURE)
+ #include <mt-plat/aee.h>
+@@ -311,32 +312,10 @@ static void bus_ring_init(struct woif_bus *bus)
+ 
+ static void bus_ring_exit(struct woif_bus *bus)
+ {
+-	struct page *page;
+-
+ 	tx_ring_exit(bus, &bus->tx_ring);
+ 	rx_ring_exit(bus, &bus->rx_ring);
+-
+-	if (bus->woif_tx_page.va) {
+-		page = virt_to_page(bus->woif_tx_page.va);
+-#if (KERNEL_VERSION(4, 10, 0) <= LINUX_VERSION_CODE)
+-		__page_frag_cache_drain(page, bus->woif_tx_page.pagecnt_bias);
+-#else
+-		atomic_sub(bus->woif_tx_page.pagecnt_bias - 1, &page->_count);
+-		__free_pages(page, compound_order(page));
+-#endif
+-		memset(&bus->woif_tx_page, 0, sizeof(bus->woif_tx_page));
+-	}
+-	if (bus->woif_rx_page.va) {
+-		page = virt_to_page(bus->woif_rx_page.va);
+-#if (KERNEL_VERSION(4, 10, 0) <= LINUX_VERSION_CODE)
+-		__page_frag_cache_drain(page, bus->woif_rx_page.pagecnt_bias);
+-#else
+-		atomic_sub(bus->virt_to_page.pagecnt_bias - 1, &page->_count);
+-		__free_pages(page, compound_order(page));
+-#endif
+-		memset(&bus->woif_rx_page, 0, sizeof(bus->woif_rx_page));
+-	}
+-
++	page_frag_cache_drain(&bus->woif_tx_page);
++	page_frag_cache_drain(&bus->woif_rx_page);
+ }
+ 
+ 
+diff --git a/warp_bm_v2.c b/warp_bm_v2.c
+index c127e2f..c998080 100644
+--- a/warp_bm_v2.c
++++ b/warp_bm_v2.c
+@@ -2,6 +2,7 @@
+ #include "warp_bm.h"
+ #include "warp_hw.h"
+ #include "wdma.h"
++#include <linux/page_frag_cache.h>
+ #include <linux/version.h>
+ #include <linux/pci.h>
+ #include <linux/vmalloc.h>
+@@ -230,16 +231,6 @@ err:
+ 	return -1;
+ }
+ 
+-static void tx_page_frag_cache_drain(struct page *page,
+-								unsigned int count)
+-{
+-#if (KERNEL_VERSION(4, 10, 0) <= LINUX_VERSION_CODE)
+-		__page_frag_cache_drain(page, count);
+-#else
+-		atomic_sub(count - 1, &page->_count);
+-		__free_pages(page, compound_order(page));
+-#endif
+-}
+ 
+ 
+ /*
+@@ -250,7 +241,6 @@ bm_deinit_all(struct wed_entry *wed, struct wed_buf_res *res)
+ {
+ 	struct list_head *cur = NULL, *next = NULL;
+ 	struct platform_device *pdev = wed->pdev;
+-	struct page *page;
+ 	struct sw_conf_t *sw_conf = wed->sw_conf;
+ 
+ 	if (!res->des_buf.alloc_va)
+@@ -269,7 +259,7 @@ bm_deinit_all(struct wed_entry *wed, struct wed_buf_res *res)
+ 
+ #ifdef WED_DYNAMIC_TXBM_SUPPORT
+ 	if (sw_conf->txbm.enable)
+-		del_timer(&res->bm2high_monitor);
++		timer_delete(&res->bm2high_monitor);
+ 
+ 	list_for_each_safe(cur, next, &res->budget_head) {
+ 		struct wed_bm_group_info *grp = list_entry(cur, struct wed_bm_group_info, list);
+@@ -283,11 +273,7 @@ bm_deinit_all(struct wed_entry *wed, struct wed_buf_res *res)
+ 	}
+ #endif	/* WED_DYNAMIC_TXBM_SUPPORT */
+ 
+-	if (res->tx_page.va) {
+-		page = virt_to_page(res->tx_page.va);
+-		tx_page_frag_cache_drain(page, res->tx_page.pagecnt_bias);
+-		memset(&res->tx_page, 0, sizeof(res->tx_page));
+-	}
++	page_frag_cache_drain(&res->tx_page);
+ 
+ 	warp_dma_buf_free(pdev, &res->des_buf);
+ 	warp_dma_buf_free(pdev, &res->fbuf);
+@@ -942,15 +928,6 @@ static inline void __rx_bm_page_frag_drain(struct page *page,
+ }
+ #endif
+ 
+-static inline void rx_bm_page_frag_cache_drain(struct page *page,
+-								unsigned int count)
+-{
+-#if (KERNEL_VERSION(4, 10, 0) <= LINUX_VERSION_CODE)
+-		__page_frag_cache_drain(page, count);
+-#else
+-		__rx_bm_page_frag_drain(page, compound_order(page), count);
+-#endif
+-}
+ 
+ static void
+ wed_rx_bm_ring_exit(
+@@ -973,12 +950,7 @@ wed_rx_bm_ring_exit(
+ 		wed_rx_bm_dma_cb_exit(wed, &ring->cell[i]);
+ 
+ 	for (i = 0; i < 2; i++) {
+-		if (res->rx_page[i].va) {
+-			struct page *page;
+-			page = virt_to_page(res->rx_page[i].va);
+-			rx_bm_page_frag_cache_drain(page, res->rx_page[i].pagecnt_bias);
+-			memset(&res->rx_page[i], 0, sizeof(res->rx_page[i]));
+-		}
++		page_frag_cache_drain(&res->rx_page[i]);
+ 	}
+ 
+ 	vfree(ring->cell);
+@@ -1728,12 +1700,7 @@ wed_rx_bm_exit(struct wed_entry *wed)
+ 			}
+ 
+ 			for (i = 0; i < 2; i++) {
+-				if (res->rx_page[i].va) {
+-					struct page *page;
+-					page = virt_to_page(res->rx_page[i].va);
+-					rx_bm_page_frag_cache_drain(page, res->rx_page[i].pagecnt_bias);
+-					memset(&res->rx_page[i], 0, sizeof(res->rx_page[i]));
+-				}
++				page_frag_cache_drain(&res->rx_page[i]);
+ 			}
+ 
+ 			/*free wed rx ring*/
