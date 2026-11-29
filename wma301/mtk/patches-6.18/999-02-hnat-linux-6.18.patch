@@ -73,7 +73,7 @@ index e649ba7..e3ff81c 100644
  	/* Disable multicast table lookup */
  	for (i = 0; i < CFG_PPE_NUM; i++)
 diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
-index 2481bfb..27f1746 100644
+index 2481bfb..b90092b 100644
 --- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
 +++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
 @@ -26,13 +26,13 @@
@@ -120,7 +120,17 @@ index 2481bfb..27f1746 100644
  int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
  			    void *ptr)
  {
-@@ -498,10 +520,8 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+@@ -455,7 +477,8 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+ 
+ 	switch (event) {
+ 	case NETDEV_UP:
+-		gmac_ppe_fwd_enable(dev);
++		if (READ_ONCE(hook_toggle))
++			gmac_ppe_fwd_enable(dev);
+ 
+ 		extif_set_dev(dev);
+ 
+@@ -498,10 +521,8 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
  			dev_put(dev);
  		}
  
@@ -133,7 +143,7 @@ index 2481bfb..27f1746 100644
  
  		break;
  	case NETDEV_REGISTER:
-@@ -509,8 +529,9 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+@@ -509,8 +530,9 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
  			hnat_priv->g_ppdev = dev_get_by_name(&init_net, hnat_priv->ppd);
  		if (IS_WAN(dev) && !hnat_priv->g_wandev)
  			hnat_priv->g_wandev = dev_get_by_name(&init_net, hnat_priv->wan);
@@ -145,7 +155,7 @@ index 2481bfb..27f1746 100644
  		break;
  	case MTK_FE_RESET_NAT_DONE:
  		pr_info("[%s] HNAT driver starts to do warm init !\n", __func__);
-@@ -1353,7 +1374,7 @@ mtk_hnat_ipv6_nf_pre_routing(void *priv, struct sk_buff *skb,
+@@ -1353,7 +1375,7 @@ mtk_hnat_ipv6_nf_pre_routing(void *priv, struct sk_buff *skb,
  		goto drop;
  
  	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
@@ -154,7 +164,7 @@ index 2481bfb..27f1746 100644
  			if (debug_level >= 7)
  				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
  			return NF_ACCEPT;
-@@ -1436,9 +1457,11 @@ drop:
+@@ -1436,9 +1458,11 @@ drop:
  
  bool is_dev_speed_under(const struct net_device *dev, u32 speed)
  {
@@ -168,7 +178,7 @@ index 2481bfb..27f1746 100644
  	return link_speed > 0 && link_speed <= speed;
  }
  
-@@ -1485,7 +1508,7 @@ mtk_hnat_ipv4_nf_pre_routing(void *priv, struct sk_buff *skb,
+@@ -1485,7 +1509,7 @@ mtk_hnat_ipv4_nf_pre_routing(void *priv, struct sk_buff *skb,
  		goto drop;
  
  	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
@@ -177,7 +187,7 @@ index 2481bfb..27f1746 100644
  			if (debug_level >= 7)
  				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
  			return NF_ACCEPT;
-@@ -1682,7 +1705,7 @@ mtk_hnat_br_nf_local_in(void *priv, struct sk_buff *skb,
+@@ -1682,7 +1706,7 @@ mtk_hnat_br_nf_local_in(void *priv, struct sk_buff *skb,
  		goto drop;
  
  	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
@@ -186,7 +196,7 @@ index 2481bfb..27f1746 100644
  			if (debug_level >= 7)
  				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
  			return NF_ACCEPT;
-@@ -3350,7 +3373,7 @@ hnat_entry_bind:
+@@ -3350,7 +3374,7 @@ hnat_entry_bind:
  		       0, sizeof(struct hnat_accounting));
  		ct = nf_ct_get(skb, &ctinfo);
  		if (ct)
@@ -195,7 +205,7 @@ index 2481bfb..27f1746 100644
  	}
  
  	return 0;
-@@ -3707,7 +3730,7 @@ int mtk_sw_nat_hook_tx(struct sk_buff *skb, int gmac_no)
+@@ -3707,7 +3731,7 @@ int mtk_sw_nat_hook_tx(struct sk_buff *skb, int gmac_no)
  			0, sizeof(struct hnat_accounting));
  		ct = nf_ct_get(skb, &ctinfo);
  		if (ct)

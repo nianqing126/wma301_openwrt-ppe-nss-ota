@@ -27,7 +27,7 @@ index 03e008fbc..73e64604e 100644
  obj-$(CONFIG_NET_MEDIATEK_STAR_EMAC) += mtk_star_emac.o
 +obj-$(CONFIG_NET_MEDIATEK_HNAT) += mtk_hnat/
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 221ce72d2..5fbba9fdb 100644
+index 221ce72d2..30aa768c2 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -38,6 +38,13 @@
@@ -154,7 +154,18 @@ index 221ce72d2..5fbba9fdb 100644
  }
  
  static int mtk_device_event(struct notifier_block *n, unsigned long event, void *ptr)
-@@ -4851,6 +4915,9 @@ static void mtk_pending_work(struct work_struct *work)
+@@ -3963,6 +4027,10 @@ static int mtk_open(struct net_device *dev)
+ 				target_mac->ppe_idx = 0;
+ 				gdm_config = soc->reg_map->gdma_to_ppe[0];
+ 			}
++			/* Vendor HNAT takes ownership after its PPE is initialized. */
++			if (eth->vendor_hnat)
++				gdm_config = MTK_GDMA_TO_PDMA;
++
+ 			mtk_gdm_config(eth, target_mac->id, gdm_config);
+ 		}
+ 
+@@ -4851,6 +4919,9 @@ static void mtk_pending_work(struct work_struct *work)
  		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
  	}
  
@@ -164,7 +175,7 @@ index 221ce72d2..5fbba9fdb 100644
  	clear_bit(MTK_RESETTING, &eth->state);
  
  	mtk_wed_fe_reset_complete();
-@@ -5848,7 +5915,11 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5848,7 +5919,11 @@ static int mtk_probe(struct platform_device *pdev)
  			goto err_free_dev;
  	}
  
