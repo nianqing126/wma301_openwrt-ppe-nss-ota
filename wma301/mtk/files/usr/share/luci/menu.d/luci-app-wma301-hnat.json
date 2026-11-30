@@ -1,0 +1,15 @@
+{
+  "admin/status/wma301-hnat": {
+    "title": "MediaTek 硬件加速",
+    "order": 9,
+    "action": {
+      "type": "view",
+      "path": "status/wma301-hnat"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-wma301-hnat"
+      ]
+    }
+  }
+}

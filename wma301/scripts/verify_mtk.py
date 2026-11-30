@@ -61,6 +61,12 @@ OTA_PAYLOAD = (
     "usr/libexec/ppe-update-wma301-preflight", "etc/init.d/ppe-update",
     "usr/share/rpcd/acl.d/luci-app-ppe-update.json",
 )
+HNAT_RPC = "usr/share/rpcd/ucode/luci.wma301-hnat"
+HNAT_PAYLOAD = (
+    HNAT_RPC, "usr/share/rpcd/acl.d/luci-app-wma301-hnat.json",
+    "usr/share/luci/menu.d/luci-app-wma301-hnat.json",
+    "www/luci-static/resources/view/status/wma301-hnat.js",
+)
 DEVICE = "wma301mtk"
 
 
@@ -83,7 +89,7 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
         menu = json.loads((overlay / OTA_MENU).read_text())
         flash = "www/luci-static/resources/view/" + menu["admin/system/flash"]["action"]["path"] + ".js"
-        for name in (*OTA_PAYLOAD, flash, TEMPINFO, "lib/upgrade/platform.sh",
+        for name in (*OTA_PAYLOAD, *HNAT_PAYLOAD, flash, TEMPINFO, "lib/upgrade/platform.sh",
                      "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf",
                      "etc/uci-defaults/98-wma301-mtk-firewall"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
@@ -100,7 +106,7 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                 "system revision does not match the verified upstream version")
 
         detailed = subprocess.check_output([str(tool), "-ll", str(rootfs)], text=True)
-        for name in (TEMPINFO, "etc/init.d/ppe-update", "etc/uci-defaults/98-wma301-mtk-firewall"):
+        for name in (TEMPINFO, HNAT_RPC, "etc/init.d/ppe-update", "etc/uci-defaults/98-wma301-mtk-firewall"):
             require(any(line.startswith("-rwxr-xr-x ") and line.endswith(f" squashfs-root/{name}")
                         for line in detailed.splitlines()), f"{name} is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)

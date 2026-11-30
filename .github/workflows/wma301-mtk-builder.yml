@@ -55,6 +55,7 @@ jobs:
           make -C immortalwrt -j"$(nproc)" REVISION=r43519-73bc086a62
       - name: Verify source FIT, RAM stages and standalone ImageBuilder
         run: |
+          python3 ota/wma301/scripts/test_mtk_hnat.py immortalwrt/staging_dir/hostpkg
           python3 ota/wma301/scripts/verify_mtk.py --upstream immortalwrt --output dist/firmware
           python3 ota/wma301/scripts/mtk_ram_stages.py --upstream immortalwrt --output dist/ram
           (cd dist/firmware && sha256sum -c sha256sums)
