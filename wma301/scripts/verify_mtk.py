@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Verify the full-source MT7981 FIT and assemble local unified OTA artifacts."""
+"""Verify the full-source MT7981 FIT and assemble manual upgrade artifacts."""
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatchcase
 import json
+import lzma
 from pathlib import Path
 import shutil
 import struct
@@ -13,7 +15,7 @@ from tempfile import TemporaryDirectory
 from aurora import COMMIT, PACKAGE_NAME, PACKAGE_VERSION
 from fit_inspect import parse_fit, text_prop
 from official_builder import read_packages
-from pack_unified_ota import BANNED, load_shared, require, sha256
+from pack_unified_ota import BANNED, IMAGE, MANIFEST, require, sha256
 from prepare import HERE
 from prepare_mtk import BASE, CHASEY, head
 from verify import BOARDS, extract, verify_one
@@ -21,6 +23,7 @@ from verify import BOARDS, extract, verify_one
 DRIVERS = {
     "kmod-mediatek_hnat", "kmod-warp", "kmod-conninfra", "kmod-mt_wifi",
     "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg", "iwinfo-ucode", "ucode-mod-math",
+    "wireless-tools",
 }
 STOCK_WIFI = {"kmod-mt7915e", "kmod-mt7981-firmware", "mt7981-wo-firmware", "bridger"}
 
@@ -51,14 +54,43 @@ def mt7981_binding(image: Path) -> None:
             "Wi-Fi EEPROM must reference the read-only ART partition at offset 0")
 
 
+STOCK_FLASH = "www/luci-static/resources/view/system/flash.js"
+OTA_PATHS = (
+    "etc/immortal-ppe-ota-release",
+    "etc/config/ppe-update",
+    "etc/init.d/ppe-update",
+    "etc/rc.d/*ppe-update",
+    "etc/uci-defaults/zz-ppe-update",
+    "lib/upgrade/keep.d/ppe-update",
+    "usr/sbin/ppe-update",
+    "usr/libexec/ppe-update-wma301-preflight",
+    "usr/share/rpcd/acl.d/luci-app-ppe-update.json",
+    "usr/share/luci/menu.d/zzzz-ota-flash-cache.json",
+    "www/luci-static/resources/view/system/flash-ota-*.js",
+    "usr/share/*/*/luci-app-wma301-ota.json",
+    "www/luci-static/resources/view/system/wma301-ota.js",
+    "etc/config/wma301-ota",
+    "usr/sbin/wma301-ota",
+)
+TEMPINFO = "sbin/tempinfo"
+CRON_CLEANUP = "etc/uci-defaults/99-wma301-mtk-remove-ota-cron"
+
+
+def verify_inventory(paths: set[str]) -> None:
+    require({STOCK_FLASH, TEMPINFO, CRON_CLEANUP, "usr/sbin/iwpriv"} <= paths,
+            "image missing manual LuCI upgrade, WEXT or MT7981 overlay files")
+    leaked = sorted(path for path in paths
+                    if any(fnmatchcase(path, pattern) for pattern in OTA_PATHS))
+    require(not leaked, f"OTA unexpectedly present in MT7981 image: {leaked}")
+
+
 def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None:
     buf = image.read_bytes()
     size, nodes = parse_fit(buf)
     with TemporaryDirectory() as work:
         rootfs = Path(work) / "rootfs.squashfs"
         rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
-        for name in ("etc/immortal-ppe-ota-release", "usr/sbin/ppe-update",
-                     "usr/libexec/ppe-update-wma301-preflight",
+        for name in (TEMPINFO, CRON_CLEANUP, "lib/upgrade/platform.sh",
                      "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf",
                      "etc/uci-defaults/98-wma301-mtk-firewall"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
@@ -75,16 +107,19 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                 "system revision does not match the verified upstream version")
 
         detailed = subprocess.check_output([str(tool), "-ll", str(rootfs)], text=True)
-        require(any(line.startswith("-rwxr-xr-x ") and line.endswith(" squashfs-root/etc/init.d/ppe-update")
-                    for line in detailed.splitlines()),
-                "OTA init script etc/init.d/ppe-update is not executable")
-        require(any(line.startswith("-rwxr-xr-x ") and line.endswith(" squashfs-root/etc/uci-defaults/98-wma301-mtk-firewall")
-                    for line in detailed.splitlines()),
-                "MTK firewall uci-defaults script is not executable")
+        for name in (TEMPINFO, CRON_CLEANUP, "etc/uci-defaults/98-wma301-mtk-firewall"):
+            require(any(line.startswith("-rwxr-xr-x ") and line.endswith(f" squashfs-root/{name}")
+                        for line in detailed.splitlines()), f"{name} is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
+        paths = {line.removeprefix("squashfs-root/") for line in inventory.splitlines()
+                 if line.startswith("squashfs-root/")}
+        verify_inventory(paths)
+        flash = subprocess.check_output([str(tool), "-cat", str(rootfs), STOCK_FLASH])
+        require(b"ppe-update" not in flash and b"sysupgrade" in flash,
+                "expected the standard LuCI upgrade page")
         modules = {
-            Path(line).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
-            for line in inventory.splitlines() if line.startswith("squashfs-root/lib/modules/")
+            Path(path).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
+            for path in paths if path.startswith("lib/modules/")
         }
         expected = {"mt_wifi.ko", "mtk_warp.ko", "mtk_warp_proxy.ko",
                     "conninfra.ko", "mtkhnat.ko"}
@@ -92,14 +127,26 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         require("mt7915e.ko" not in modules, "upstream Wi-Fi module conflicts with mt_wifi")
 
 
+def verify_recovery_rootfs(image: Path, tool: Path, overlay: Path) -> None:
+    buf = image.read_bytes()
+    size, nodes = parse_fit(buf)
+    default = text_prop(nodes["/configurations"]["default"])
+    ramdisk = text_prop(nodes[f"/configurations/{default}"]["ramdisk"])
+    archive = lzma.decompress(extract(buf, size, nodes, ramdisk))
+    inventory = subprocess.check_output([str(tool), "-it", "--quiet"], input=archive)
+    verify_inventory({line.removeprefix("./") for line in inventory.decode().splitlines()})
+    tempinfo = subprocess.check_output(
+        [str(tool), "-i", "--quiet", "--to-stdout", TEMPINFO, f"./{TEMPINFO}"], input=archive)
+    require(tempinfo == (overlay / TEMPINFO).read_bytes(), "wrong recovery temperature script")
+
+
 def bundle(tree: Path, output: Path) -> None:
     upstream = head(tree)
     require(upstream == BASE, "wrong ImmortalWrt source")
-    shared = load_shared()
-    spec = shared.device_spec("wma301")
+    require(not (output / "ota.json").exists(), "use a fresh output directory without old OTA assets")
     images = tree / "bin/targets/mediatek/filogic"
-    image = images / spec["image"]
-    manifest = images / spec["manifest"]
+    image = images / IMAGE
+    manifest = images / MANIFEST
     selected = set(read_packages(HERE / "configs/official-packages.txt"))
     expected = DRIVERS | {item for item in selected if not item.startswith("-")}
     excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
@@ -132,17 +179,9 @@ def bundle(tree: Path, output: Path) -> None:
     recovery_report = verify_one(recovery[0], False)
     mt7981_binding(recovery[0])
 
-    tag = (tree / ".wma301-mtk-tag").read_text().strip()
-    build = int((tree / ".wma301-mtk-build").read_text())
     overlay = tree / "files"
-    release = (overlay / "etc/immortal-ppe-ota-release").read_text().splitlines()
-    require({f"OTA_TAG={tag}", f"OTA_BUILD={build}", f"OTA_CHANNEL={spec['channel']}"}
-            <= set(release), "incorrect embedded OTA identity")
-    require("ppe-update-wma301-preflight" in (overlay / "usr/sbin/ppe-update").read_text()
-            and (overlay / "usr/libexec/ppe-update-wma301-preflight").is_file(),
-            "WMA301 NAND/UBI OTA preflight missing")
-
     verify_rootfs(image, tools / "unsquashfs4", overlay, revision)
+    verify_recovery_rootfs(recovery[0], tools / "cpio", overlay)
     output.mkdir(parents=True, exist_ok=True)
     for path in (image, manifest, recovery[0], apks[0]):
         shutil.copy2(path, output / path.name)
@@ -155,16 +194,12 @@ def bundle(tree: Path, output: Path) -> None:
         "local_sha": head(HERE.parent),
         "feeds": {p.name: head(p) for p in sorted((tree / "feeds").iterdir()) if (p / ".git").exists()},
         "build_config_sha256": sha256(tree / ".config"),
+        "ota": "disabled",
         "hardware_validation": "NOT_TESTED",
     }
     (output / "manifest.json").write_text(
         json.dumps({**provenance, "outputs": [report, recovery_report]}, indent=2) + "\n")
-    shared.metadata(tag=tag, build=build, upstream=upstream, ppe="",
-                    image=output / image.name, manifest=output / manifest.name,
-                    output=output / "ota.json", source_commit=provenance["local_sha"],
-                    device="wma301")
-    assets = (image.name, manifest.name, recovery[0].name, apks[0].name,
-              "manifest.json", "ota.json")
+    assets = (image.name, manifest.name, recovery[0].name, apks[0].name, "manifest.json")
     (output / "sha256sums").write_text("".join(
         f"{sha256(output / name)}  {name}\n" for name in assets))
 

@@ -47,7 +47,7 @@ jobs:
           if [ -d package/feeds/video ]; then find package/feeds/video -maxdepth 1 -type l -delete; fi
       - name: Build vendor firmware
         run: |
-          ota/wma301/scripts/configure_mtk.sh immortalwrt r43519-73bc086a62 "$(date +%s)"
+          ota/wma301/scripts/configure_mtk.sh immortalwrt r43519-73bc086a62
           make -C immortalwrt download -j4
           make -C immortalwrt -j"$(nproc)" REVISION=r43519-73bc086a62
       - name: Verify persistent firmware and staged RAM images

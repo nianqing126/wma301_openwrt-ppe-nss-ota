@@ -1,0 +1,11 @@
+#!/bin/sh
+
+# A sysupgrade with settings can restore the old updater's crontab entry.
+cron=/etc/crontabs/root
+entry='[[:space:]]/usr/sbin/ppe-update[[:space:]]\+auto[[:space:]]\+# ppe-update[[:space:]]*$'
+
+if [ -f "$cron" ] && grep -q "$entry" "$cron"; then
+	sed -i "\|$entry|d" "$cron" || exit 1
+	/etc/init.d/cron restart
+fi
+exit 0
