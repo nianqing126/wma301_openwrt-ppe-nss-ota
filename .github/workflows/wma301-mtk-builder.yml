@@ -1,5 +1,23 @@
 name: WMA301 | Build vendor ImageBuilder (Linux 6.18)
 on:
+  push:
+    branches: [main, codex/wma301-mtk-6.18]
+    paths:
+      - '.github/workflows/wma301-mtk-builder.yml'
+      - 'wma301/mtk/**'
+      - '!wma301/mtk/**/*.md'
+      - 'wma301/device/**'
+      - 'wma301/configs/**'
+      - 'wma301/files/**'
+      - 'wma301/scripts/**'
+      - 'scripts/immortalwrt_ota.py'
+      - 'scripts/ota_version.py'
+      - 'files/usr/sbin/ppe-update'
+      - 'files/www/luci-static/resources/view/system/flash.js'
+      - 'files/usr/share/rpcd/acl.d/luci-app-ppe-update.json'
+      - 'mx4200v1/files/etc/init.d/ppe-update'
+      - 'mx4200v1/files/etc/config/ppe-update'
+      - 'mx4200v1/files/etc/uci-defaults/zz-ppe-update'
   workflow_dispatch:
     inputs:
       publish_builder:
