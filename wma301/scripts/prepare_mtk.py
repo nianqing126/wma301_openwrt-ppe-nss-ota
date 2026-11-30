@@ -68,7 +68,7 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
     detect = target / "applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
     change(detect, '"serialize": 1', '"serialize": 1,\n        "disabled": 1')
     copy_path(MTK / "mediatek_hnat.mk", target / "drivers/mediatek-hnat/Makefile")
-    for name, patchdir in (("mt_wifi", "patches-7673"), ("warp", "patches")):
+    for name, patchdir in (("conninfra", "patches"), ("mt_wifi", "patches-7673"), ("warp", "patches")):
         copy_path(MTK / "package-patches" / f"{name}.patch",
                   target / "drivers" / name / patchdir / "200-linux-6.18.patch")
     copy_path(vendor / "package/network/utils/iwinfo-ucode",
