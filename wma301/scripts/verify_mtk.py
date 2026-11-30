@@ -66,7 +66,7 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
 
         netifd_utils = subprocess.check_output(
             [str(tool), "-cat", str(rootfs), "lib/netifd/utils.uc"], text=True)
-        require("if (!line)" in netifd_utils and 'let data = trim(f.read("line"));' not in netifd_utils,
+        require("while (true) {" in netifd_utils and "if (!line)" in netifd_utils and "while (!f.error())" not in netifd_utils,
                 "netifd utils.uc missing EOF break fix")
 
         release = subprocess.check_output(

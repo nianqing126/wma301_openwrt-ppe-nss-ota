@@ -94,7 +94,7 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
     change(
         netifd_utils,
         '\t\twhile (!f.error()) {\n\t\t\tlet data = trim(f.read("line"));',
-        '\t\twhile (!f.error()) {\n\t\t\tlet line = f.read("line");\n\t\t\tif (!line)\n\t\t\t\tbreak;\n\t\t\tlet data = trim(line);',
+        '\t\twhile (true) {\n\t\t\tlet line = f.read("line");\n\t\t\tif (!line)\n\t\t\t\tbreak;\n\t\t\tlet data = trim(line);',
     )
 
 
