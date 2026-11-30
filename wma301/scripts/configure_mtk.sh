@@ -41,6 +41,7 @@ grep -Eq '^CONFIG_MTK_RT_FIRST_IF_RF_OFFSET=0x0+$' .config
 # Reuse the WMA301 system overlay and preserve the board's FIT upgrade hooks.
 WMA301_ENABLE_OTA=false python3 "$wma/scripts/stage_files.py" --overlay "$PWD/files"
 install -Dm755 "$wma/mtk/96-wma301-mtk-mac" files/etc/uci-defaults/96-wma301-mtk-mac
+install -Dm755 "$wma/mtk/98-wma301-mtk-firewall" files/etc/uci-defaults/98-wma301-mtk-firewall
 install -Dm644 "$wma/mtk/12-wma301-mtk-bridge-nf.conf" files/etc/sysctl.d/12-wma301-mtk-bridge-nf.conf
 install -Dm755 target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh \
     files/lib/upgrade/platform.sh

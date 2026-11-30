@@ -36,6 +36,8 @@ def mt7981_binding(image: Path) -> None:
             "incorrect Ethernet PPE/WED ownership")
     require(dts["/soc/hnat@15100000"]["compatible"] == b"mediatek,mtk-hnat_v4\0",
             "HNAT platform node missing")
+    require("resets" not in dts["/soc/hnat@15100000"],
+            "HNAT must not claim WOCPU0 reset")
     wan, = [v for path, v in dts.items() if "/ports/port@" in path and v.get("label") == b"wan\0"]
     require(dts["/soc/hnat@15100000"].get("mtkdsa-wan-port") == wan["reg"],
             "HNAT WAN port must match the MT7531 switch port")
@@ -57,7 +59,8 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
         for name in ("etc/immortal-ppe-ota-release", "usr/sbin/ppe-update",
                      "usr/libexec/ppe-update-wma301-preflight",
-                     "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf"):
+                     "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf",
+                     "etc/uci-defaults/98-wma301-mtk-firewall"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
             require(actual == (overlay / name).read_bytes(), f"wrong FIT payload for {name}")
 
@@ -70,6 +73,9 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         require(any(line.startswith("-rwxr-xr-x ") and line.endswith(" squashfs-root/etc/init.d/ppe-update")
                     for line in detailed.splitlines()),
                 "OTA init script etc/init.d/ppe-update is not executable")
+        require(any(line.startswith("-rwxr-xr-x ") and line.endswith(" squashfs-root/etc/uci-defaults/98-wma301-mtk-firewall")
+                    for line in detailed.splitlines()),
+                "MTK firewall uci-defaults script is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
         modules = {
             Path(line).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")

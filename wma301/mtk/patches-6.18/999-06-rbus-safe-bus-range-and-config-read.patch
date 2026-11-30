@@ -1,6 +1,6 @@
-diff -Naur a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c b/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c
---- a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 03:52:09.771377296 +0800
-+++ b/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 03:52:09.792149592 +0800
+diff -Naur ra/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c rb/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c
+--- a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 10:57:18.525636290 +0800
++++ b/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 10:57:18.545005600 +0800
 @@ -183,15 +183,20 @@
  rbus_read_config(struct pci_bus *bus, unsigned int devfn, int where,
  			int size, u32 *value)
@@ -27,7 +27,28 @@ diff -Naur a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c b/drivers/net
  	return PCIBIOS_SUCCESSFUL;
  }
  
-@@ -254,11 +259,17 @@
+@@ -202,11 +207,14 @@
+ 	int i;
+ 	struct platform_device *pdev = bus->sysdata;
+ 
++	if (where < 0 || size <= 0 || where + size > sizeof(rbus_conf_space))
++		return PCIBIOS_BUFFER_TOO_SMALL;
++
+ 	if (devfn != 0)
+ 		goto end;
+ 
+ 	for (i = 0 ; i < size ; i++) {
+-		rbus_conf_space[where + i] = (value << (i * 8)) & 0xff;
++		rbus_conf_space[where + i] = (value >> (i * 8)) & 0xff;
+ 	}
+ 	/*handle vendor specific action*/
+ 	switch(where) {
+@@ -250,16 +258,22 @@
+ 		pci->irq = rbus->irq;
+ 		pci->resource[0].start = rbus->res->start;
+ 		pci->resource[0].end = rbus->res->end;
++		pci->resource[0].flags = rbus->res->flags;
+ 	}
  	return 0;
  }
  
@@ -43,10 +64,11 @@ diff -Naur a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c b/drivers/net
  	struct device *dev = rbus->dev;
  	struct platform_device *pdev = to_platform_device(dev);
 -	struct resource bus_range;
- 
+-
  	INIT_LIST_HEAD(&rbus->resources);
  	/*resource allocate*/
-@@ -275,14 +286,7 @@
+ 	rbus->res  = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+@@ -275,14 +289,7 @@
  
  	pci_add_resource(&rbus->resources, rbus->res);
  

@@ -1,0 +1,92 @@
+diff -Naur a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c	2026-11-30 10:57:18.491868369 +0800
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c	2026-11-30 10:57:18.511798433 +0800
+@@ -2011,7 +2011,7 @@
+ static bool mtk_skb_valid_gso(struct mtk_eth *eth, struct sk_buff *skb,
+ 			      unsigned int header_len)
+ {
+-	if (mtk_is_netsys_v1(eth) && mtk_skb_has_small_frag(skb))
++	if (mtk_skb_has_small_frag(skb))
+ 		return false;
+ 
+ 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST))
+@@ -2093,8 +2093,7 @@
+ 
+ send:
+ 	skb_list_walk_safe(skb, skb, next) {
+-		if ((mtk_is_netsys_v1(eth) &&
+-		     mtk_skb_has_small_frag(skb) && skb_linearize(skb)) ||
++		if ((mtk_skb_has_small_frag(skb) && skb_linearize(skb)) ||
+ 		    mtk_tx_map(skb, dev, tx_num, ring, gso, header_len) < 0) {
+ 				stats->tx_dropped++;
+ 				dev_kfree_skb_any(skb);
+@@ -4834,15 +4833,10 @@
+ 	int i;
+ 
+ 	/* set FE PPE ports link down */
+-	for (i = MTK_GMAC1_ID;
+-	     i <= (mtk_is_netsys_v3_or_greater(eth) ? MTK_GMAC3_ID : MTK_GMAC2_ID);
+-	     i += 2) {
+-		val = mtk_r32(eth, MTK_FE_GLO_CFG(i)) | MTK_FE_LINK_DOWN_P(PSE_PPE0_PORT);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
+-			val |= MTK_FE_LINK_DOWN_P(PSE_PPE1_PORT);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
+-			val |= MTK_FE_LINK_DOWN_P(PSE_PPE2_PORT);
+-		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
++	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
++		val = mtk_r32(eth, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
++		val |= MTK_FE_LINK_DOWN_P(PSE_PPE_PORT(i));
++		mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
+ 	}
+ 
+ 	/* adjust PPE configurations to prepare for reset */
+@@ -4863,7 +4857,6 @@
+ {
+ 	struct mtk_eth *eth = container_of(work, struct mtk_eth, pending_work);
+ 	unsigned long restart = 0;
+-	u32 val;
+ 	int i;
+ 
+ 	rtnl_lock();
+@@ -4906,19 +4899,6 @@
+ 		}
+ 	}
+ 
+-	/* set FE PPE ports link up */
+-	for (i = MTK_GMAC1_ID;
+-	     i <= (mtk_is_netsys_v3_or_greater(eth) ? MTK_GMAC3_ID : MTK_GMAC2_ID);
+-	     i += 2) {
+-		val = mtk_r32(eth, MTK_FE_GLO_CFG(i)) & ~MTK_FE_LINK_DOWN_P(PSE_PPE0_PORT);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
+-			val &= ~MTK_FE_LINK_DOWN_P(PSE_PPE1_PORT);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
+-			val &= ~MTK_FE_LINK_DOWN_P(PSE_PPE2_PORT);
+-
+-		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
+-	}
+-
+ 	if (eth->vendor_hnat && eth->netdev[0])
+ 		call_netdevice_notifiers(MTK_FE_RESET_NAT_DONE, eth->netdev[0]);
+ 
+diff -Naur a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h	2026-11-30 10:57:18.489422420 +0800
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h	2026-11-30 10:57:18.511290480 +0800
+@@ -88,7 +88,7 @@
+ #define	MTK_HW_LRO_SDL_REMAIN_ROOM	1522
+ 
+ /* Frame Engine Global Configuration */
+-#define MTK_FE_GLO_CFG(x)	(((x) == MTK_GMAC3_ID) ? 0x24 : 0x00)
++#define MTK_FE_GLO_CFG(x)	(((x) >= 8) ? 0x24 : 0x00)
+ #define MTK_FE_LINK_DOWN_P(x)	BIT(((x) + 8) % 16)
+ 
+ /* Frame Engine Global Reset Register */
+@@ -934,6 +934,9 @@
+ 	PSE_PORT_MAX
+ };
+ 
++#define PSE_PPE_PORT(x)		(((x) == 0) ? PSE_PPE0_PORT : \
++				 ((x) == 1) ? PSE_PPE1_PORT : PSE_PPE2_PORT)
++
+ /* GMAC Identifier */
+ enum mtk_gmac_id {
+ 	MTK_GMAC1_ID = 0,

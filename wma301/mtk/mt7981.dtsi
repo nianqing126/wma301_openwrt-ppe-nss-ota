@@ -7,8 +7,6 @@
 		hnat@15100000 {
 			compatible = "mediatek,mtk-hnat_v4";
 			reg = <0 0x15100000 0 0x80000>;
-			resets = <&ethsysrst 0>;
-			reset-names = "mtketh";
 			mtketh-soc = <&eth>;
 			mtketh-wan = "wan";
 			mtkdsa-wan-port = <3>;
