@@ -448,8 +448,6 @@ assert "schedule:" not in (ROOT / ".github/workflows/builder-immortalwrt.yml").r
 assert "push:" not in (ROOT / ".github/workflows/builder-incremental.yml").read_text()
 hybrid_wf = (ROOT / ".github/workflows/builder-immortalwrt-hybrid.yml").read_text()
 assert 'workflow_call:' in hybrid_wf
-assert 'uses: ./.github/workflows/builder-immortalwrt-hybrid.yml' in (
-    ROOT / ".github/workflows/dual-device-immortalwrt.yml").read_text()
 assert "contains(github.event.head_commit.message, '[full]')" in hybrid_wf
 publish_sh = (ROOT / "scripts/publish-hybrid-builder.sh").read_text()
 assert 'if [[ "$BRANCH" != main ]]; then\n  PRERELEASE=true' in publish_sh
@@ -457,15 +455,13 @@ assert 'if [[ "$BRANCH" != main ]]; then\n  PRERELEASE=true' in publish_sh
 assert 'github.repository == \'pzcn/openwrt-ppe-nss-ota\'' in workflow
 assert 'github.ref == \'refs/heads/feat/hybrid-official-snapshot\'' in workflow
 assert "startsWith(github.event.head_commit.message, '[ssh] ')" in workflow
-# Firmware-only edits run the new decoupled repack workflow; the legacy
-# umbrella orchestrator is intentionally manual-only.
+# Arthur firmware-only edits use the standalone repack workflow.
 simple = (ROOT / ".github/workflows/firmware-simple.yml").read_text()
-legacy = (ROOT / ".github/workflows/dual-device-immortalwrt.yml").read_text()
 assert '"config/add.txt"' in simple and '"config/remove.txt"' in simple
 assert 'uses: ./.github/workflows/firmware-immortalwrt.yml' in simple
 assert 'uses: ./.github/workflows/builder-immortalwrt-hybrid.yml' not in simple
-assert "push:" not in legacy and "schedule:" not in legacy
-assert "workflow_dispatch:" in legacy
+assert not (ROOT / ".github/workflows/dual-device-immortalwrt.yml").exists()
+assert "mx4200" not in simple
 assert "HYBRID_SSH_DEBUG: ${{" in workflow
 assert 'uses: tailscale/github-action@v4' in workflow
 assert 'tags: tag:gh-hybrid-debug' in workflow

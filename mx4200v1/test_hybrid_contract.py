@@ -7,8 +7,6 @@ root = Path(__file__).resolve().parents[1]
 script = (root / "mx4200v1/build-hybrid.sh").read_text()
 common = (root / "scripts/hybrid-common.sh").read_text()
 toolchain = (root / "scripts/reuse-official-toolchain.sh").read_text()
-workflow = (root / ".github/workflows/mx4200v1-hybrid.yml").read_text()
-old = (root / ".github/workflows/mx4200v1.yml").read_text()
 
 def load(name, filename):
     spec = importlib.util.spec_from_file_location(name, root / filename)
@@ -70,32 +68,11 @@ for bad in (
 assert 'CONFIG_TARGET_DEVICE_qualcommax_ipq807x_DEVICE_linksys_mx4200v2=y' in script
 assert 'HYBRID_IMAGE_PROFILE' in common and 'HYBRID_REQUIRED_IMAGE_PKGS' in common
 assert '--config "$TOOLCHAIN_TARGET"' in toolchain and 'qualcommax/ipq807x' in toolchain
-assert '"feat/mx4200v1-hybrid-builder"' in workflow
-assert "if: github.event_name != 'pull_request'" in workflow
-assert "contents: write" in workflow
-assert "workflow_dispatch:" in workflow
-assert "actions/upload-artifact@v4" in workflow
-assert "mx4200v1/publish-release.sh builder" in workflow
-assert "if: success() && github.ref == 'refs/heads/main'" in workflow
-assert "gh workflow run" not in workflow
-assert "schedule:" not in workflow
-# The fast image entry consumes durable Releases. Retired umbrella cannot
-# accidentally run a full Builder on ordinary pushes.
-simple = (root / ".github/workflows/firmware-simple.yml").read_text()
-legacy = (root / ".github/workflows/dual-device-immortalwrt.yml").read_text()
 resolver = (root / "mx4200v1/resolve-release.py").read_text()
-assert "workflow_dispatch:" in simple and "push:" in simple
-assert "uses: ./.github/workflows/builder-immortalwrt-hybrid.yml" not in simple
-assert "uses: ./.github/workflows/mx4200v1-hybrid.yml" not in simple
-assert "gh release download" in simple
-assert "mx4200v1/resolve-release.py" in simple
-assert "push:" not in legacy and "schedule:" not in legacy
-assert "workflow_dispatch:" in legacy
 assert "mx4200-builder-" in resolver
 assert '"source_commit"' in resolver
 assert "No automatic compile" in resolver
 
-assert "workflow_dispatch:" in old
 assert (root / "mx4200v1/remove.txt").read_text().lstrip().startswith("#")
 assert 'stage-overlay.sh' in (root / "mx4200v1/build.sh").read_text()
 assert 'prepare-sing-box-luci.sh' in (root / "mx4200v1/build.sh").read_text()

@@ -1,0 +1,84 @@
+name: WMA301 | Build vendor ImageBuilder (Linux 6.18)
+on:
+  workflow_dispatch:
+    inputs:
+      publish_builder:
+        description: Publish the verified standalone Builder as a prerelease
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: wma301mtk-builder-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ota
+      - uses: actions/checkout@v4
+        with:
+          repository: immortalwrt/immortalwrt
+          ref: 73bc086a62f951d96e5d7404f04c4d73e141cad2
+          path: immortalwrt
+      - uses: actions/checkout@v4
+        with:
+          repository: chasey-dev/immortalwrt-mt798x-rebase
+          ref: 458d2f7e9295ee3709dc4f0d5ca5fabbd4cc1863
+          path: chasey
+      - uses: actions/checkout@v4
+        with:
+          repository: eamonxg/luci-theme-aurora
+          ref: 84c27b66952e6fc4be60128067a6b88bfd34afb5
+          path: aurora
+      - name: Prepare Linux builder
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev libelf-dev python3-pyelftools python3-setuptools rsync swig unzip zlib1g-dev file wget curl xz-utils zstd device-tree-compiler
+      - name: Stage driver profile and pinned feeds
+        run: |
+          python3 ota/wma301/scripts/prepare_mtk.py --upstream immortalwrt --vendor chasey --aurora aurora
+          cp ota/wma301/mtk/feeds.conf immortalwrt/feeds.conf
+          cd immortalwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          ./scripts/feeds uninstall luci-app-fwknopd
+          if [ -d package/feeds/video ]; then find package/feeds/video -maxdepth 1 -type l -delete; fi
+      - name: Build vendor firmware
+        run: |
+          ota/wma301/scripts/configure_mtk.sh immortalwrt r43519-73bc086a62 "$(date -u +%s)"
+          make -C immortalwrt download -j4
+          make -C immortalwrt -j"$(nproc)" REVISION=r43519-73bc086a62
+      - name: Verify source FIT, RAM stages and standalone ImageBuilder
+        run: |
+          python3 ota/wma301/scripts/verify_mtk.py --upstream immortalwrt --output dist/firmware
+          python3 ota/wma301/scripts/mtk_ram_stages.py --upstream immortalwrt --output dist/ram
+          (cd dist/firmware && sha256sum -c sha256sums)
+          for stage in dist/ram/*; do (cd "$stage" && sha256sum -c SHA256SUMS); done
+          python3 ota/wma301/scripts/mtk_builder.py export --upstream immortalwrt --output dist/builder
+          (cd dist/builder && sha256sum -c sha256sums)
+          tag=$(jq -er .tag dist/builder/builder.json)
+          python3 ota/wma301/scripts/mtk_builder.py repack --builder dist/builder \
+            --tag "$tag" --epoch "$(date -u +%s)" --output dist/repack-smoke
+          (cd dist/repack-smoke && sha256sum -c sha256sums)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WMA301-MT7981-vendor-builder
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+      - name: Publish immutable vendor Builder
+        if: inputs.publish_builder && github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist/builder
+          tag=$(jq -er .tag builder.json)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "WMA301 vendor ImageBuilder ($tag)" \
+            --notes "Standalone Builder for MT7981 vendor Wi-Fi. Includes the matching kernel and local APKs." \
+            wma301mtk-imagebuilder.tar.zst builder.json tempinfo-base sha256sums wma301mtk-builder-packages.manifest

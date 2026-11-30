@@ -54,14 +54,10 @@ for path in (
         'scripts/patch-nss-log-poll.py'
     )
 
-# The kernel-bearing CI workflows must rebuild on a new poll default.
-for wf in (
-    ".github/workflows/builder-immortalwrt-hybrid.yml",
-    ".github/workflows/mx4200v1-hybrid.yml",
-):
-    text = (ROOT / wf).read_text()
-    assert 'scripts/patch-nss-log-poll.py' in text
-    assert 'scripts/tests/test-nss-log-poll.py' in text
-    assert 'branches: [main]' in text or '"main"' in text
+# The active Arthur Builder must rebuild when the poll default changes.
+workflow = (ROOT / ".github/workflows/builder-immortalwrt-hybrid.yml").read_text()
+assert 'scripts/patch-nss-log-poll.py' in workflow
+assert 'scripts/tests/test-nss-log-poll.py' in workflow
+assert 'branches: [main]' in workflow or '"main"' in workflow
 
-print("PASS NSS 100 ms default patch for Arthur and MX4200, kernel rebuild gates")
+print("PASS NSS 100 ms default patch for Arthur and MX4200, Arthur rebuild gate")

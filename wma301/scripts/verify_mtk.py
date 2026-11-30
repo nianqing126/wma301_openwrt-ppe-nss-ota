@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Verify the full-source MT7981 FIT and assemble manual upgrade artifacts."""
+"""Verify the full-source MT7981 FIT and assemble isolated OTA artifacts."""
 from __future__ import annotations
 
 import argparse
-from fnmatch import fnmatchcase
 import json
 import lzma
 from pathlib import Path
@@ -15,7 +14,7 @@ from tempfile import TemporaryDirectory
 from aurora import COMMIT, PACKAGE_NAME, PACKAGE_VERSION
 from fit_inspect import parse_fit, text_prop
 from official_builder import read_packages
-from pack_unified_ota import BANNED, IMAGE, MANIFEST, require, sha256
+from pack_unified_ota import BANNED, IMAGE, MANIFEST, load_shared, require, sha256
 from prepare import HERE
 from prepare_mtk import BASE, CHASEY, head
 from verify import BOARDS, extract, verify_one
@@ -54,34 +53,26 @@ def mt7981_binding(image: Path) -> None:
             "Wi-Fi EEPROM must reference the read-only ART partition at offset 0")
 
 
-STOCK_FLASH = "www/luci-static/resources/view/system/flash.js"
-OTA_PATHS = (
-    "etc/immortal-ppe-ota-release",
-    "etc/config/ppe-update",
-    "etc/init.d/ppe-update",
-    "etc/rc.d/*ppe-update",
-    "etc/uci-defaults/zz-ppe-update",
-    "lib/upgrade/keep.d/ppe-update",
-    "usr/sbin/ppe-update",
-    "usr/libexec/ppe-update-wma301-preflight",
-    "usr/share/rpcd/acl.d/luci-app-ppe-update.json",
-    "usr/share/luci/menu.d/zzzz-ota-flash-cache.json",
-    "www/luci-static/resources/view/system/flash-ota-*.js",
-    "usr/share/*/*/luci-app-wma301-ota.json",
-    "www/luci-static/resources/view/system/wma301-ota.js",
-    "etc/config/wma301-ota",
-    "usr/sbin/wma301-ota",
-)
 TEMPINFO = "sbin/tempinfo"
-CRON_CLEANUP = "etc/uci-defaults/99-wma301-mtk-remove-ota-cron"
+OTA_RELEASE = "etc/immortal-ppe-ota-release"
+OTA_MENU = "usr/share/luci/menu.d/zzzz-ota-flash-cache.json"
+OTA_PAYLOAD = (
+    OTA_RELEASE, OTA_MENU, "usr/sbin/ppe-update",
+    "usr/libexec/ppe-update-wma301-preflight", "etc/init.d/ppe-update",
+    "usr/share/rpcd/acl.d/luci-app-ppe-update.json",
+)
+DEVICE = "wma301mtk"
 
 
-def verify_inventory(paths: set[str]) -> None:
-    require({STOCK_FLASH, TEMPINFO, CRON_CLEANUP, "usr/sbin/iwpriv"} <= paths,
-            "image missing manual LuCI upgrade, WEXT or MT7981 overlay files")
-    leaked = sorted(path for path in paths
-                    if any(fnmatchcase(path, pattern) for pattern in OTA_PATHS))
-    require(not leaked, f"OTA unexpectedly present in MT7981 image: {leaked}")
+def ota_identity(overlay: Path) -> tuple[str, int]:
+    spec = load_shared().device_spec(DEVICE)
+    values = dict(line.split("=", 1) for line in (overlay / OTA_RELEASE).read_text().splitlines())
+    tag = values["OTA_TAG"]
+    build = int(values["OTA_BUILD"])
+    require(values["OTA_CHANNEL"] == spec["channel"] and
+            tag.startswith(spec["tag_prefix"]) and build > 1_000_000_000,
+            "wrong embedded MT7981 OTA channel")
+    return tag, build
 
 
 def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None:
@@ -90,7 +81,9 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
     with TemporaryDirectory() as work:
         rootfs = Path(work) / "rootfs.squashfs"
         rootfs.write_bytes(extract(buf, size, nodes, "rootfs-1"))
-        for name in (TEMPINFO, CRON_CLEANUP, "lib/upgrade/platform.sh",
+        menu = json.loads((overlay / OTA_MENU).read_text())
+        flash = "www/luci-static/resources/view/" + menu["admin/system/flash"]["action"]["path"] + ".js"
+        for name in (*OTA_PAYLOAD, flash, TEMPINFO, "lib/upgrade/platform.sh",
                      "etc/sysctl.d/12-wma301-mtk-bridge-nf.conf",
                      "etc/uci-defaults/98-wma301-mtk-firewall"):
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
@@ -107,16 +100,13 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                 "system revision does not match the verified upstream version")
 
         detailed = subprocess.check_output([str(tool), "-ll", str(rootfs)], text=True)
-        for name in (TEMPINFO, CRON_CLEANUP, "etc/uci-defaults/98-wma301-mtk-firewall"):
+        for name in (TEMPINFO, "etc/init.d/ppe-update", "etc/uci-defaults/98-wma301-mtk-firewall"):
             require(any(line.startswith("-rwxr-xr-x ") and line.endswith(f" squashfs-root/{name}")
                         for line in detailed.splitlines()), f"{name} is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
         paths = {line.removeprefix("squashfs-root/") for line in inventory.splitlines()
                  if line.startswith("squashfs-root/")}
-        verify_inventory(paths)
-        flash = subprocess.check_output([str(tool), "-cat", str(rootfs), STOCK_FLASH])
-        require(b"ppe-update" not in flash and b"sysupgrade" in flash,
-                "expected the standard LuCI upgrade page")
+        require("usr/sbin/iwpriv" in paths, "WEXT tool missing from FIT")
         modules = {
             Path(path).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
             for path in paths if path.startswith("lib/modules/")
@@ -134,38 +124,39 @@ def verify_recovery_rootfs(image: Path, tool: Path, overlay: Path) -> None:
     ramdisk = text_prop(nodes[f"/configurations/{default}"]["ramdisk"])
     archive = lzma.decompress(extract(buf, size, nodes, ramdisk))
     inventory = subprocess.check_output([str(tool), "-it", "--quiet"], input=archive)
-    verify_inventory({line.removeprefix("./") for line in inventory.decode().splitlines()})
+    paths = {line.removeprefix("./") for line in inventory.decode().splitlines()}
+    require({TEMPINFO, OTA_RELEASE, "usr/sbin/iwpriv"} <= paths,
+            "recovery is missing the vendor temperature or OTA identity")
     tempinfo = subprocess.check_output(
         [str(tool), "-i", "--quiet", "--to-stdout", TEMPINFO, f"./{TEMPINFO}"], input=archive)
     require(tempinfo == (overlay / TEMPINFO).read_bytes(), "wrong recovery temperature script")
 
 
-def bundle(tree: Path, output: Path) -> None:
-    upstream = head(tree)
-    require(upstream == BASE, "wrong ImmortalWrt source")
-    require(not (output / "ota.json").exists(), "use a fresh output directory without old OTA assets")
-    images = tree / "bin/targets/mediatek/filogic"
-    image = images / IMAGE
-    manifest = images / MANIFEST
-    selected = set(read_packages(HERE / "configs/official-packages.txt"))
-    expected = DRIVERS | {item for item in selected if not item.startswith("-")}
-    excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
-    revision = (tree / ".wma301-mtk-revision").read_text().strip()
+def read_manifest(manifest: Path) -> dict[str, str]:
     installed = {}
     for line in manifest.read_text().splitlines():
         if not line.strip():
             continue
         name, separator, version = line.partition(" - ")
-        require(bool(name and separator and version), f"invalid package manifest line: {line}")
+        require(bool(name and separator and version) and name not in installed,
+                f"invalid package manifest line: {line}")
         installed[name] = version
-    require(not (expected - installed.keys()), f"missing installed packages: {sorted(expected - installed.keys())}")
-    require(not excluded.intersection(installed), f"unexpected packages: {sorted(excluded.intersection(installed))}")
+    return installed
+
+
+def verify_persistent(images: Path, tools: Path, overlay: Path, revision: str) -> dict:
+    image = images / IMAGE
+    installed = read_manifest(images / MANIFEST)
+    selected = set(read_packages(HERE / "configs/official-packages.txt"))
+    expected = DRIVERS | {item for item in selected if not item.startswith("-")}
+    excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
+    require(expected <= installed.keys(), f"missing installed packages: {sorted(expected - installed.keys())}")
+    unexpected = {name for name in installed
+                  if name in excluded or name.startswith(("kmod-mt76", "kmod-mt7915"))}
+    require(not unexpected, f"unexpected packages: {sorted(unexpected)}")
     require(installed[PACKAGE_NAME] == PACKAGE_VERSION, "unexpected Aurora package version")
-    apks = list((tree / "bin").glob(f"**/{PACKAGE_NAME}-{PACKAGE_VERSION}.apk"))
-    require(len(apks) == 1, "expected one native Aurora APK")
     require(1_000_000 < image.stat().st_size < 96 * 1024 * 1024,
             "sysupgrade FIT size is outside the existing WMA301 envelope")
-    tools = tree / "staging_dir/host/bin"
     metadata = json.loads(subprocess.check_output(
         [str(tools / "fwtool"), "-q", "-i", "-", str(image)]))
     require({board.decode() for board in BOARDS} <= set(metadata["supported_devices"]),
@@ -174,17 +165,52 @@ def bundle(tree: Path, output: Path) -> None:
             "FIT revision does not match the verified upstream version")
     report = verify_one(image, True)
     mt7981_binding(image)
-    recovery = sorted(images.glob("*tplink_wma301-v2*recovery.itb"))
-    require(len(recovery) == 1, "expected one recovery FIT")
-    recovery_report = verify_one(recovery[0], False)
-    mt7981_binding(recovery[0])
-
-    overlay = tree / "files"
     verify_rootfs(image, tools / "unsquashfs4", overlay, revision)
-    verify_recovery_rootfs(recovery[0], tools / "cpio", overlay)
-    output.mkdir(parents=True, exist_ok=True)
-    for path in (image, manifest, recovery[0], apks[0]):
-        shutil.copy2(path, output / path.name)
+    ota_identity(overlay)
+    return report
+
+
+def package_ota(images: Path, output: Path, overlay: Path, provenance: dict, reports: list) -> list[str]:
+    shared = load_shared()
+    spec = shared.device_spec(DEVICE)
+    tag, build = ota_identity(overlay)
+    output.mkdir(parents=True, exist_ok=False)
+    image = output / spec["image"]
+    manifest = output / spec["manifest"]
+    shutil.copy2(images / IMAGE, image)
+    shutil.copy2(images / MANIFEST, manifest)
+    first, *rest = reports
+    (output / "manifest.json").write_text(json.dumps({
+        **provenance, "hardware_validation": "NOT_TESTED",
+        "outputs": [{**first, "file": image.name}, *rest],
+    }, indent=2) + "\n")
+    shared.metadata(tag=tag, build=build, upstream=provenance["immortalwrt_sha"], ppe="",
+                    image=image, manifest=manifest, output=output / "ota.json",
+                    builder_tag=provenance.get("builder_tag", ""),
+                    source_commit=provenance["local_sha"], device=DEVICE)
+    return [image.name, manifest.name, "manifest.json", "ota.json"]
+
+
+def write_checksums(output: Path, names: list[str]) -> None:
+    (output / "sha256sums").write_text("".join(
+        f"{sha256(output / name)}  {name}\n" for name in names))
+
+
+def bundle(tree: Path, output: Path) -> None:
+    upstream = head(tree)
+    require(upstream == BASE, "wrong ImmortalWrt source")
+    images = tree / "bin/targets/mediatek/filogic"
+    tools = tree / "staging_dir/host/bin"
+    overlay = tree / "files"
+    revision = (tree / ".wma301-mtk-revision").read_text().strip()
+    report = verify_persistent(images, tools, overlay, revision)
+    recovery, = images.glob("*tplink_wma301-v2*recovery.itb")
+    recovery_report = verify_one(recovery, False)
+    mt7981_binding(recovery)
+    verify_recovery_rootfs(recovery, tools / "cpio", overlay)
+    apks = list((tree / "bin").glob(f"**/{PACKAGE_NAME}-{PACKAGE_VERSION}.apk"))
+    require(len(apks) == 1, "expected one native Aurora APK")
+    recovery_name = recovery.name.replace("-v2-", "-v2-mtk-")
     provenance = {
         "build": "wma301-mt7981-vendor-full-source",
         "immortalwrt_sha": upstream,
@@ -194,14 +220,13 @@ def bundle(tree: Path, output: Path) -> None:
         "local_sha": head(HERE.parent),
         "feeds": {p.name: head(p) for p in sorted((tree / "feeds").iterdir()) if (p / ".git").exists()},
         "build_config_sha256": sha256(tree / ".config"),
-        "ota": "disabled",
-        "hardware_validation": "NOT_TESTED",
     }
-    (output / "manifest.json").write_text(
-        json.dumps({**provenance, "outputs": [report, recovery_report]}, indent=2) + "\n")
-    assets = (image.name, manifest.name, recovery[0].name, apks[0].name, "manifest.json")
-    (output / "sha256sums").write_text("".join(
-        f"{sha256(output / name)}  {name}\n" for name in assets))
+    assets = package_ota(images, output, overlay, provenance, [
+        report, {**recovery_report, "file": recovery_name},
+    ])
+    shutil.copy2(recovery, output / recovery_name)
+    shutil.copy2(apks[0], output / apks[0].name)
+    write_checksums(output, assets + [recovery_name, apks[0].name])
 
 
 if __name__ == "__main__":

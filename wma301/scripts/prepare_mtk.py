@@ -101,6 +101,26 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
     )
 
 
+def stage_imagebuilder(upstream: Path) -> None:
+    # Ship only APKs installed together into the source-built FIT.
+    # Older output can contain identically named kmods from another ABI.
+    continuation = " \\\n"
+    change(
+        upstream / "target/imagebuilder/Makefile",
+        continuation.join((
+            "\t$(FIND) $(wildcard $(PACKAGE_SUBDIRS)) -type f -name '*.$(PACKAGE_SUFFIX)'",
+            "\t\t-exec $(CP) -t $(PKG_BUILD_DIR)/packages/ {} +",
+        )),
+        continuation.join((
+            "\tset -e; sed -n 's/ - /-/p' $(BIN_DIR)/"
+            "immortalwrt-mediatek-filogic-tplink_wma301-v2.manifest |",
+            "\t\twhile IFS= read -r pkg; do",
+            "\t\t\t$(CP) $(PACKAGE_DIR_ALL)/$$pkg.$(PACKAGE_SUFFIX) $(PKG_BUILD_DIR)/packages/;",
+            "\t\tdone",
+        )),
+    )
+
+
 def stage(upstream: Path, vendor: Path, aurora: Path) -> None:
     need(head(upstream) == BASE, "unexpected ImmortalWrt source commit")
     need(head(vendor) == CHASEY, "unexpected Chasey source commit")
@@ -114,6 +134,8 @@ def stage(upstream: Path, vendor: Path, aurora: Path) -> None:
         "kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware",
         "kmod-mt_wifi kmod-warp kmod-conninfra kmod-mediatek_hnat",
     )
+    vendor_device = vendor_device.replace("TARGET_DEVICES += tplink_wma301-v2",
+                                          "TARGET_DEVICES := tplink_wma301-v2")
     change(image, DEVICE, vendor_device)
     main_dts = target / "dts/mt7981b-tplink-wma301-v2.dts"
     with main_dts.open("a") as stream:
@@ -123,6 +145,7 @@ def stage(upstream: Path, vendor: Path, aurora: Path) -> None:
     copy_path(MTK / "mt7981.dtsi", target / "dts/wma301-mtk-mt7981.dtsi")
     stage_kernel(upstream, vendor)
     stage_packages(upstream, vendor, aurora)
+    stage_imagebuilder(upstream)
 
 
 if __name__ == "__main__":

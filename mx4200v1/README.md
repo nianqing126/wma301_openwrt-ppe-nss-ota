@@ -37,21 +37,9 @@
 - LuCI 温度读取依赖 `autocore` 提供的 `/sbin/tempinfo`；若无温度，检查 `/sys/class/thermal/thermal_zone*/`。
 - 本轮 NSS 日志 shadow hrtimer 默认调整为 **100 ms**（`log_poll_us=100000`），不是加速转发轮询周期。
 
-## 当前构建流程
+## 构建归档
 
-| 工作流 | 作用 |
-| --- | --- |
-| [双设备固件打包](../.github/workflows/firmware-simple.yml) | 日常固件入口；从最新兼容的 MX4200 **长期保存的 Builder Release** 取 ImageBuilder，快速重打包 factory / sysupgrade；不重新编译内核或 SDK |
-| [MX4200 Hybrid Builder](../.github/workflows/mx4200v1-hybrid.yml) | 内核、PPE/NSS、SDK 等变化后全量编译；通过校验后发布独立的不可变 Builder **预发布版**，同时上传手动测试固件 |
-| [MX4200 fast repack](../.github/workflows/mx4200v1-fast-repack.yml) | 专项测试/诊断，复用指定已有产物，不替代日常固件工作流 |
-| [原始全源码构建](../.github/workflows/mx4200v1.yml) | 手动后备或调试 |
-| [旧统一编排工作流](../.github/workflows/dual-device-immortalwrt.yml) | 保留手动诊断，不再作为日常自动编排入口 |
-
-`resolve-release.py` 检查 Builder Release 的来源提交、目标 profile、所需附件及与当前 MX4200 内核配置/端口/软件包清单的兼容性。无法找到匹配的 Builder 时，**固件工作流不会自行触发全量编译**；自动推送任务跳过，手动重打包失败并提示先运行 Hybrid Builder。
-
-`repack-hybrid.sh` 校验 ImageBuilder、基础覆盖层、Snapshot 锁、同一 ABI 的 kmod 及产出的固件。两台设备的软件包列表尽量同步，但 `qualcommax/ipq807x` **不能复用** 亚瑟的 `qualcommax/ipq60xx` ImageBuilder、SDK、kmod 或升级脚本。
-
-固件普通 `main` 推送只打包并上传供检查的 Actions artifact；**正式 OTA 需要显式发布请求**。手动 `publish=true` 对 MX4200 生成固件 prerelease；经明确的受控主分支发布标记 `[release-ota-stable]` 和 CI 校验才发布稳定 OTA。不要把 Builder 预发布版当成可刷写固件。
+MX4200 v1 的 GitHub Actions 打包、Builder 和发布流程已停用。上方历史固件及配套 Builder 仍可通过原 Release 获取，构建与验证脚本保存在本目录。
 
 核心配置与源码：[`source.config`](source.config)、[`port-ppe-nss.sh`](port-ppe-nss.sh)、[`build-hybrid.sh`](build-hybrid.sh)、[`stage-overlay.sh`](stage-overlay.sh)、[`ota-artifacts.sh`](ota-artifacts.sh)、[`publish-release.sh`](publish-release.sh)。
 

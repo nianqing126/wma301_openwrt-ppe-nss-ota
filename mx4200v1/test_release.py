@@ -9,16 +9,11 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "mx4200v1/publish-release.sh"
-WORKFLOW = ROOT / ".github/workflows/mx4200v1-publish.yml"
 
 assert "gh release create" in SCRIPT.read_text()
 assert "--prerelease --latest=false" in SCRIPT.read_text()
 assert "Only main may publish" in SCRIPT.read_text()
 assert 'tag == $tag' in SCRIPT.read_text()
-assert "workflow_dispatch:" in WORKFLOW.read_text()
-assert "confirm_publish:" in WORKFLOW.read_text()
-assert "mx4200v1-hybrid-*" in WORKFLOW.read_text()
-assert "merge-multiple: true" in WORKFLOW.read_text()
 
 
 def put(path: Path, data: bytes) -> None:

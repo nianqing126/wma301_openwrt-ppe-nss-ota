@@ -17,7 +17,7 @@ PROFILE = "jdcloud_re-ss-01"
 BOARD = "jdcloud,re-ss-01"
 IMAGE = "immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01-squashfs-sysupgrade.bin"
 MANIFEST = "immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01.manifest"
-TAG_PATTERN = re.compile(r"^imm-(?:re-ss-01|mx4200v1|wma301|wma301v21)-[a-zA-Z0-9._-]+$")
+TAG_PATTERN = re.compile(r"^imm-(?:re-ss-01|mx4200v1|wma301|wma301v21|wma301mtk)-[a-zA-Z0-9._-]+$")
 SHA_PATTERN = re.compile(r"^[a-f0-9]{40}$")
 
 # The updater implementation and release index are shared; every device gets
@@ -54,6 +54,16 @@ DEVICES = {
         "image": "immortalwrt-mediatek-filogic-tplink_wma301-v2-1-squashfs-sysupgrade.itb",
         "manifest": "immortalwrt-mediatek-filogic-tplink_wma301-v2-1.manifest",
         "tag_prefix": "imm-wma301v21-", "display": "WMA301 v2.1",
+        "layout": "oem-bl2-bl31-custom-bl33-single-ubi-v1",
+    },
+    "wma301mtk": {
+        "channel": "wma301mtk-immortal-filogic",
+        "group": "filogic-mt7981-vendor-single-ubi",
+        "profile": "tplink_wma301-v2", "board": "tplink,wma301-v2",
+        "target": "mediatek/filogic",
+        "image": "immortalwrt-mediatek-filogic-tplink_wma301-v2-mtk-squashfs-sysupgrade.itb",
+        "manifest": "immortalwrt-mediatek-filogic-tplink_wma301-v2-mtk.manifest",
+        "tag_prefix": "imm-wma301mtk-", "display": "WMA301 v2.x MediaTek vendor Wi-Fi",
         "layout": "oem-bl2-bl31-custom-bl33-single-ubi-v1",
     },
 }
@@ -166,7 +176,7 @@ LATEST=$(jq -r --arg image "$EXPECTED_IMAGE" --arg manifest "$EXPECTED_MANIFEST"
     for before, after in patches:
         source = replace_once(source, before, after)
     source = source.replace("__OTA_TAG_PREFIX__", spec["tag_prefix"])
-    if device in ("wma301", "wma301v21"):
+    if "layout" in spec:
         # WMA301 uses the same manual and scheduled OTA policy as other boards.
         # Keep the NAND/UBI preflight and layout matching before sysupgrade.
         source = replace_once(
@@ -204,7 +214,7 @@ def metadata(tag: str, build: int, upstream: str, ppe: str, image: Path,
         raise ValueError("Invalid tag/build")
     if not SHA_PATTERN.fullmatch(upstream):
         raise ValueError("Expected 40-character upstream source SHA")
-    if device in ("wma301", "wma301v21"):
+    if "layout" in spec:
         if ppe:
             raise ValueError("WMA301 cannot carry a Qualcomm PPE/NSS source SHA")
     elif not SHA_PATTERN.fullmatch(ppe):
@@ -215,9 +225,12 @@ def metadata(tag: str, build: int, upstream: str, ppe: str, image: Path,
         raise ValueError("Missing or unusually small firmware image")
     if not manifest.is_file() or manifest.stat().st_size < 100:
         raise ValueError("Missing package manifest")
-    if device in ("wma301", "wma301v21") and (builder_tag or layer_tag or sing_box_core is not None):
+    if "layout" in spec and (layer_tag or sing_box_core is not None or
+                             (builder_tag and device != "wma301mtk")):
         raise ValueError("WMA301 cannot carry Qualcomm Builder, layer or sing-box metadata")
-    if builder_tag and not re.fullmatch(r"imm-builder-[a-zA-Z0-9._-]+", builder_tag):
+    builder_pattern = (r"wma301mtk-builder-[0-9a-f]{24}" if device == "wma301mtk"
+                       else r"imm-builder-[a-zA-Z0-9._-]+")
+    if builder_tag and not re.fullmatch(builder_pattern, builder_tag):
         raise ValueError("Invalid ImageBuilder tag")
     if source_commit and not SHA_PATTERN.fullmatch(source_commit):
         raise ValueError("Invalid firmware source commit")

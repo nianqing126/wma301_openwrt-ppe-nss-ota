@@ -1,6 +1,6 @@
 # TP-Link WMA301 v2.0 / v2.1 · ImmortalWrt master / Linux 6.18
 
-本目录从 [pzcn/wma301-immortalwrt](https://github.com/pzcn/wma301-immortalwrt) 迁入主仓库，保留**官方 ImageBuilder + 仅编译 DTS** 的快速构建架构。与亚瑟、MX4200 共用 OTA 后端、LuCI「系统 → 备份 / 升级」页面和主仓库 GitHub Releases，但**设备树、内核、FIT、UBI 安全检查完全独立**。
+本目录从 [pzcn/wma301-immortalwrt](https://github.com/pzcn/wma301-immortalwrt) 迁入主仓库，保留**官方 ImageBuilder + 仅编译 DTS** 的快速构建架构。两套 WMA301 固件共用 LuCI 界面和 UBI 防护，分别使用各自的内核、无线驱动、Builder 和 OTA 发布通道。
 
 > 适用于已从 OEM A/B 迁移到**单 121 MiB UBI / 四卷**布局的 **WMA301 v2.0 / v2.1**。不是原厂升级包，也不是 NAND 全片镜像，不能直接刷入仍使用原厂 A/B 布局的设备。旧版本的真机验收状态不代表新版本已验收；定时自动升级功能默认关闭，可由管理员自行在 LuCI 中开启。
 
@@ -19,17 +19,17 @@ v2.1 直接复用 v2.0 公共 DTSI、SPI-NAND 分区、UBI 四卷、网络、无
 
 ## 构建和下载
 
-**唯一自动构建入口**：[WMA301 · Official ImageBuilder + unified OTA](../.github/workflows/wma301-firmware.yml)。
+**开源无线版构建入口**：[WMA301 · Official ImageBuilder + unified OTA](../.github/workflows/wma301-firmware.yml)。
 
 - **每天检查** `snapshots/targets/mediatek/filogic` 的官方 ImageBuilder 版本及 SHA256；输入未变化且同周已有成功记录就跳过，避免重复下载/构建。
 - 使用准确匹配官方 Snapshot 的 ImmortalWrt 源码、Linux 6.18 内核设备树头文件，只编译 WMA301 DTS；内核 Image、kmod 与 APK 都来自同一官方版本。
 - 复用已校验的 ImageBuilder / Linux 头文件缓存，验证 Aurora v1.4.0 固定源码并通过 ImageBuilder 主机端 `apk mkpkg` 生成 **noarch 原生 APK**；验证 sysupgrade FIT 的 DTB、哈希、分区和板型。
-- 验证 ImageBuilder **实际安装包 manifest**，强制拒绝 sing-box、Tailscale、DDNS-Go、Qualcomm PPE/NSS 专属包；将合法产物整理成统一 OTA 附件。
+- 验证 ImageBuilder **实际安装包 manifest**，强制拒绝 sing-box、Tailscale、DDNS-Go、Qualcomm PPE/NSS 专属包和闭源版无线驱动；将合法产物整理成统一 OTA 附件。
 - 默认上传 `WMA301_VERIFIED_UNIFIED_OTA`（14 天 Actions Artifact），不会因 push/schedule 自动发布正式 OTA，更不会升级实体路由器。
 
 MT7981 原厂驱动变体从固定的 ImmortalWrt master 全源码编译。构建入口及补丁范围见 [原厂驱动构建说明](mtk/README.md)。
 
-原独立仓库的全源码 `master` 完整构建脚本、恢复 FIT 逻辑保留为人工后备参考，但本仓库没有为它新增第二条自动 Action。
+原独立仓库的全源码 `master` 完整构建脚本、恢复 FIT 逻辑保留为人工后备参考。
 
 ## 更换 WAN 网口
 

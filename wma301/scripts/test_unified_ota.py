@@ -177,14 +177,15 @@ with TemporaryDirectory() as tmp:
         pass
     else:
         raise AssertionError("accepted image without actual package manifest")
-    pkg.write_text("\n".join(installed + ["tailscale - 1"]) + "\n")
-    try:
-        pack(images, dist, overlay, base / "bad-package", tag, build, upstream,
-             source, provfile, aurora_apk)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("accepted forbidden Tailscale component")
+    for forbidden in ("tailscale", "kmod-mt_wifi", "kmod-mediatek_hnat"):
+        pkg.write_text("\n".join(installed + [f"{forbidden} - 1"]) + "\n")
+        try:
+            pack(images, dist, overlay, base / "bad-package", tag, build, upstream,
+                 source, provfile, aurora_apk)
+        except ValueError as exc:
+            assert forbidden in str(exc), exc
+        else:
+            raise AssertionError(f"accepted forbidden package {forbidden}")
     # Reject wrong upstream commit instead of silently mixing ABI.
     pkg.write_text("\n".join(installed) + "\n")
     try:

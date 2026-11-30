@@ -25,6 +25,7 @@ wma = module.make_tag("wma301", epoch, "r42542-e695009c15")
 assert wma == "imm-wma301-SNAPSHOT-r42542-202611151925", wma
 wma21 = module.make_tag("wma301v21", epoch, "r42542-e695009c15")
 assert wma21 == "imm-wma301v21-SNAPSHOT-r42542-202611151925", wma21
+assert module.make_tag("wma301mtk", epoch, "r43519-73bc086a62") == "imm-wma301mtk-SNAPSHOT-r43519-202611151925"
 assert arthur.split("-")[-1] == mx.split("-")[-1] == wma.split("-")[-1]
 assert module.short_revision("r42542") == "r42542"
 
