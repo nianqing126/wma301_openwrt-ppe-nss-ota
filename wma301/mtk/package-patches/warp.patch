@@ -148,3 +148,46 @@ index c127e2f..c998080 100644
  			}
  
  			/*free wed rx ring*/
+--- a/regs/reg_v2/warp_mt7981.c	2026-11-30 23:23:15.467279017 +0800
++++ b/regs/reg_v2/warp_mt7981.c	2026-11-30 23:23:15.467315218 +0800
+@@ -233,6 +233,9 @@
+ 	u32 mask = (wed_idx == WARP_WED1) ?
+ 		WOX_MCU_CFG_LS_WF_MCU_CFG_WM_WA_WM_CPU_RSTB_MASK : WOX_MCU_CFG_LS_WF_MCU_CFG_WM_WA_WA_CPU_RSTB_MASK;
+ 
++	if (!ctrl || !ctrl->boot_setting.base_addr)
++		return;
++
+ 	/* clear UART_DBG_STOP before WOCPU software reset release */
+ 	fwdl_io_write32(ctrl, WOX_MCU_CFG_LS_WF_MCCR_CLR_ADDR, 0xc00);
+ 
+@@ -250,7 +253,12 @@
+ void
+ warp_fwdl_write_start_address(struct warp_fwdl_ctrl *ctrl, u32 addr, u8 wed_idx)
+ {
+-	u32 boot_cr = (wed_idx == WARP_WED1) ?
++	u32 boot_cr;
++
++	if (!ctrl || !ctrl->boot_setting.base_addr)
++		return;
++
++	boot_cr = (wed_idx == WARP_WED1) ?
+ 		WOX_MCU_CFG_LS_WM_BOOT_ADDR_ADDR : WOX_MCU_CFG_LS_WA_BOOT_ADDR_ADDR;
+ 	fwdl_io_write32(ctrl, boot_cr, addr >> 16);
+ }
+@@ -261,7 +269,15 @@
+ void
+ warp_fwdl_get_wo_heartbeat(struct warp_fwdl_ctrl *ctrl, u32 *hb_val, u8 wed_idx)
+ {
+-	u32 addr = (wed_idx == WARP_WED1) ?
++	u32 addr;
++
++	if (!ctrl || !ctrl->boot_setting.base_addr) {
++		if (hb_val)
++			*hb_val = 0;
++		return;
++	}
++
++	addr = (wed_idx == WARP_WED1) ?
+ 		WOX_MCU_CFG_LS_WF_COM_REG0_ADDR : WOX_MCU_CFG_LS_WF_COM_REG1_ADDR;
+ 	fwdl_io_read32(ctrl, addr, hb_val);
+ }
