@@ -64,6 +64,11 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
             actual = subprocess.check_output([str(tool), "-cat", str(rootfs), name])
             require(actual == (overlay / name).read_bytes(), f"wrong FIT payload for {name}")
 
+        netifd_utils = subprocess.check_output(
+            [str(tool), "-cat", str(rootfs), "lib/netifd/utils.uc"], text=True)
+        require("if (!line)" in netifd_utils and 'let data = trim(f.read("line"));' not in netifd_utils,
+                "netifd utils.uc missing EOF break fix")
+
         release = subprocess.check_output(
             [str(tool), "-cat", str(rootfs), "etc/openwrt_release"], text=True)
         require(f"DISTRIB_REVISION='{revision}'" in release.splitlines(),

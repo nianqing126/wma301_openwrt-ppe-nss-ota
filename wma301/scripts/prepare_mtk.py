@@ -90,6 +90,12 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
               ignore=shutil.ignore_patterns(".git", ".github"))
     change(upstream / "package/luci-theme-aurora/Makefile",
            "PKG_RELEASE:=20260920", "PKG_RELEASE:=1")
+    netifd_utils = upstream / "package/network/config/netifd/files/lib/netifd/utils.uc"
+    change(
+        netifd_utils,
+        '\t\twhile (!f.error()) {\n\t\t\tlet data = trim(f.read("line"));',
+        '\t\twhile (!f.error()) {\n\t\t\tlet line = f.read("line");\n\t\t\tif (!line)\n\t\t\t\tbreak;\n\t\t\tlet data = trim(line);',
+    )
 
 
 def stage(upstream: Path, vendor: Path, aurora: Path) -> None:
