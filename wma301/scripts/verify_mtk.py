@@ -20,7 +20,7 @@ from verify import BOARDS, extract, verify_one
 
 DRIVERS = {
     "kmod-mediatek_hnat", "kmod-warp", "kmod-conninfra", "kmod-mt_wifi",
-    "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg", "iwinfo-ucode",
+    "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg", "iwinfo-ucode", "ucode-mod-math",
 }
 STOCK_WIFI = {"kmod-mt7915e", "kmod-mt7981-firmware", "mt7981-wo-firmware", "bridger"}
 

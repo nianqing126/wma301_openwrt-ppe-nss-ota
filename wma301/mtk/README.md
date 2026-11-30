@@ -14,7 +14,7 @@
 3. 加入 MT7981 的 Conninfra、WARP v2、mt_wifi 7.6.7.3、固件与无线用户空间管理。WARP 使用本板的 WO/WED 资源，mt_wifi 通过校准辅助代码读取只读 ART 分区，偏移为 `0x0`。所有模块使用同一内核构建。原厂射频配置依据 MT7981 参考配置，射频校准和 OEM 无线 MAC 仍需上线后实测。
 4. 全源码构建使用已有插件清单和共享 OTA。先核对 FIT、DTB、NAND 布局和实际 APK 清单，再生成本地测试附件。
 
-原厂参考板分区、RSS/HWLRO、NETSYS v3、TOPS/NPU、MT7986/MT7987/MT7988 的设备定义及上游 WED 补丁系列未纳入本配置。补丁对照确认原厂 `999-wed-22` 的保留缓冲区修复已在 6.18 基线存在。上游 Ethernet 已有逐 DSA conduit 的队列映射，HNAT 复用它计算队列数。6.18 的 `timer_delete_sync`、`timer_container_of`、`page_frag_cache_drain` 及 `ccflags-y` 分别接管原厂代码中的旧接口，并修复 `netifd` `utils.uc` 在多无线后端 `dump` 时未判 EOF 空行导致的死循环。
+原厂参考板分区、RSS/HWLRO、NETSYS v3、TOPS/NPU、MT7986/MT7987/MT7988 的设备定义及上游 WED 补丁系列未纳入本配置。补丁对照确认原厂 `999-wed-22` 的保留缓冲区修复已在 6.18 基线存在。上游 Ethernet 已有逐 DSA conduit 的队列映射，HNAT 复用它计算队列数。6.18 的 `timer_delete_sync`、`timer_container_of`、`page_frag_cache_drain` 及 `ccflags-y`（含 `conninfra` 转发 `EXTRA_CFLAGS`）分别接管原厂代码中的旧接口，并为 `iwinfo-ucode` 补齐 `ucode-mod-math` 依赖以及修复 `netifd` `utils.uc` 在多无线后端 `dump` 时未判 EOF 空行导致的死循环。
 
 ## 构建和校验
 

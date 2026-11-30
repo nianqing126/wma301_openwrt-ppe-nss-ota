@@ -73,6 +73,9 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
                   target / "drivers" / name / patchdir / "200-linux-6.18.patch")
     copy_path(vendor / "package/network/utils/iwinfo-ucode",
               upstream / "package/network/utils/iwinfo-ucode")
+    change(upstream / "package/network/utils/iwinfo-ucode/Makefile",
+           "DEPENDS:=+ucode-mod-iwinfo @!PACKAGE_iwinfo",
+           "DEPENDS:=+ucode-mod-iwinfo +ucode-mod-math @!PACKAGE_iwinfo")
     iwinfo = upstream / "package/network/utils/iwinfo"
     vendor_iwinfo = vendor / "package/network/utils/iwinfo"
     change(iwinfo / "Makefile", "+libubus +libiwinfo-data",

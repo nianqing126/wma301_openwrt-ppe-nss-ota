@@ -23,7 +23,7 @@ python3 "$wma/scripts/sync_package_config.py" check \
     --packages "$wma/configs/official-packages.txt" --config .config
 
 for package in kmod-mediatek_hnat kmod-warp kmod-conninfra kmod-mt_wifi \
-               hnat-detect mtwifi-cfg-ucode luci-app-mtwifi-cfg iwinfo-ucode; do
+               hnat-detect mtwifi-cfg-ucode luci-app-mtwifi-cfg iwinfo-ucode ucode-mod-math; do
     grep -Fxq "CONFIG_PACKAGE_${package}=y" .config || {
         echo "Missing MT7981 package after make defconfig: $package" >&2
         exit 1
