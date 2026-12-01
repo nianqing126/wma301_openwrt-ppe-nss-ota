@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+
+# Until real IRQ labels are checked, do not run the vendor's fixed IRQ policy.
+START=99
+USE_PROCD=1
+start_service() {
+    return 0
+}

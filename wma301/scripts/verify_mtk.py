@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from aurora import COMMIT, PACKAGE_NAME, PACKAGE_VERSION
 from fit_inspect import parse_fit, text_prop
-from official_builder import read_packages
+from mtk_packages import selected_packages
 from pack_unified_ota import BANNED, IMAGE, MANIFEST, load_shared, require, sha256
 from prepare import HERE
 from prepare_mtk import BASE, CHASEY, head
@@ -63,9 +63,8 @@ OTA_PAYLOAD = (
 )
 HNAT_RPC = "usr/share/rpcd/ucode/luci.wma301-hnat"
 HNAT_PAYLOAD = (
-    HNAT_RPC, "usr/share/rpcd/acl.d/luci-app-wma301-hnat.json",
-    "usr/share/luci/menu.d/luci-app-wma301-hnat.json",
-    "www/luci-static/resources/view/status/wma301-hnat.js",
+    HNAT_RPC, "www/luci-static/resources/wma301/hnat.js",
+    "etc/uci-defaults/99-wma301-mtk-apps",
 )
 DEVICE = "wma301mtk"
 
@@ -113,6 +112,15 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
         paths = {line.removeprefix("squashfs-root/") for line in inventory.splitlines()
                  if line.startswith("squashfs-root/")}
         require("usr/sbin/iwpriv" in paths, "WEXT tool missing from FIT")
+        required_apps = {
+            "etc/init.d/turboacc", "etc/init.d/eqos", "usr/sbin/eqos", "sbin/smp.sh",
+            "www/luci-static/resources/view/turboacc.js",
+            "www/luci-static/resources/view/eqos.js",
+        }
+        require(required_apps <= paths, f"missing vendor app payload: {sorted(required_apps - paths)}")
+        require("usr/share/luci/menu.d/luci-app-wma301-hnat.json" not in paths,
+                "obsolete standalone HNAT menu still installed")
+        require("etc/init.d/sqm" not in paths, "duplicate SQM service is still installed")
         modules = {
             Path(path).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
             for path in paths if path.startswith("lib/modules/")
@@ -153,7 +161,7 @@ def read_manifest(manifest: Path) -> dict[str, str]:
 def verify_persistent(images: Path, tools: Path, overlay: Path, revision: str) -> dict:
     image = images / IMAGE
     installed = read_manifest(images / MANIFEST)
-    selected = set(read_packages(HERE / "configs/official-packages.txt"))
+    selected = set(selected_packages())
     expected = DRIVERS | {item for item in selected if not item.startswith("-")}
     excluded = BANNED | STOCK_WIFI | {item[1:] for item in selected if item.startswith("-")}
     require(expected <= installed.keys(), f"missing installed packages: {sorted(expected - installed.keys())}")

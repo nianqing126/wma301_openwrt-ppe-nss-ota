@@ -1,0 +1,14 @@
+#!/bin/sh
+# Preserve old SQM settings for rollback but do not re-enable it.
+if [ -f /etc/config/sqm ]; then
+    for section in $(uci -q show sqm | sed -n 's/^\(sqm\.[^=]*\)=queue$/\1/p'); do
+        uci -q set "$section.enabled=0"
+    done
+    uci -q commit sqm
+fi
+# Current MT7981 6.18 kernel exposes 16 TX queues, not EQoS's 64.
+if [ -f /etc/config/eqos ]; then
+    uci -q set eqos.config.enabled=0
+    uci -q commit eqos
+fi
+exit 0

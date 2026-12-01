@@ -1,7 +1,5 @@
 'use strict';
-'require view';
 'require rpc';
-'require poll';
 
 const getStatus = rpc.declare({ object: 'luci.wma301-hnat', method: 'status', expect: {} });
 const unavailable = '无法读取';
@@ -50,27 +48,7 @@ function contents(data) {
 	];
 }
 
-return view.extend({
-	handleSave: null,
-	handleSaveApply: null,
-	handleReset: null,
-
-	load: function() {
-		return L.resolveDefault(getStatus(), null);
-	},
-
-	render: function(data) {
-		const body = E('div', {}, contents(data));
-		const refresh = () => {
-			if (!body.isConnected) {
-				poll.remove(refresh);
-				return;
-			}
-			return L.resolveDefault(getStatus(), null).then(result => {
-				body.replaceChildren(...contents(result));
-			});
-		};
-		poll.add(refresh, 8);
-		return E('div', {}, [ E('h2', 'MediaTek 硬件加速'), body ]);
-	}
-});
+return {
+    load: function() { return L.resolveDefault(getStatus(), null); },
+    contents: contents
+};

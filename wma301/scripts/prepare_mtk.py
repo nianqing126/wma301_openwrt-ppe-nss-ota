@@ -18,7 +18,10 @@ VENDOR_PATCHES = (
     5118, 5201, 5202, 5203, 5204,
 )
 DRIVERS = ("conninfra", "warp", "mt_wifi", "wifi-profile")
-APPLICATIONS = ("datconf", "l1parser", "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg")
+APPLICATIONS = (
+    "datconf", "l1parser", "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg",
+    "luci-app-turboacc-mtk", "luci-app-eqos-mtk", "mtk-smp",
+)
 KERNEL_OVERLAY = (
     "drivers/net/ethernet/mediatek/mtk_hnat",
     "drivers/net/wireless/wifi_utility",
@@ -65,6 +68,14 @@ def stage_packages(upstream: Path, vendor: Path, aurora: Path) -> None:
     change(target / "drivers/mt_wifi/config.in", "default 0xc0000", "default 0x0")
     for name in APPLICATIONS:
         copy_path(source / "applications" / name, target / "applications" / name)
+    # Local overrides of pinned vendor applications; no kernel changes.
+    overrides = MTK / "application-overrides"
+    for item in sorted(overrides.rglob("*")):
+        if not item.is_file():
+            continue
+        dest = target / "applications" / item.relative_to(overrides)
+        need(dest.is_file(), f"missing pinned vendor application input: {dest}")
+        shutil.copyfile(item, dest)
     detect = target / "applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
     change(detect, '"serialize": 1', '"serialize": 1,\n        "disabled": 1')
     copy_path(MTK / "mediatek_hnat.mk", target / "drivers/mediatek-hnat/Makefile")

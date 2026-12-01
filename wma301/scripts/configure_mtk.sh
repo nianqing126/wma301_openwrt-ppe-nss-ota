@@ -14,12 +14,17 @@ revision=$2
 test -f package/mtk/drivers/mediatek-hnat/Makefile
 test ! -e files
 cat "$wma/configs/wma301.config" "$wma/mtk/mt7981.config" > .config
+python3 "$wma/scripts/mtk_packages.py" "$PWD/.wma301-mtk-packages.txt"
+python3 "$wma/scripts/test_mtk_apps.py"
+# Vendor HNAT does not use the upstream TC offload callbacks.
+python3 "$wma/scripts/mtk_firewall_ui.py" \
+    "$PWD/feeds/luci/applications/luci-app-firewall/htdocs/luci-static/resources/view/firewall/zones.js"
 python3 "$wma/scripts/sync_package_config.py" apply \
-    --packages "$wma/configs/official-packages.txt" --config .config
+    --packages "$PWD/.wma301-mtk-packages.txt" --config .config
 make defconfig
 grep -Fxq 'CONFIG_IB_STANDALONE=y' .config
 python3 "$wma/scripts/sync_package_config.py" check \
-    --packages "$wma/configs/official-packages.txt" --config .config
+    --packages "$PWD/.wma301-mtk-packages.txt" --config .config
 
 for package in kmod-mediatek_hnat kmod-warp kmod-conninfra kmod-mt_wifi \
                hnat-detect mtwifi-cfg-ucode luci-app-mtwifi-cfg iwinfo-ucode ucode-mod-math wireless-tools; do

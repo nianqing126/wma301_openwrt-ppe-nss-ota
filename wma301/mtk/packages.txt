@@ -1,0 +1,12 @@
+# Vendor-only overrides; leave the official mt76 profile unchanged.
+luci-app-turboacc-mtk
+luci-i18n-turboacc-mtk-zh-cn
+luci-app-eqos-mtk
+luci-i18n-eqos-mtk-zh-cn
+mtk-smp
+tc-full
+-luci-app-sqm
+-sqm-scripts
+-luci-i18n-sqm-zh-cn
+# Keep irqbalance until real MT7981 IRQ/RPS policy is validated.
+# Do not install mtkhqos_util: EQoS owns QDMA.
