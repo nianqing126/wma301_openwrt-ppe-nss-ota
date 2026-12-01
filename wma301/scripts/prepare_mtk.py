@@ -126,7 +126,7 @@ def stage_imagebuilder(upstream: Path) -> None:
             "\tset -e; sed -n 's/ - /-/p' $(BIN_DIR)/"
             "immortalwrt-mediatek-filogic-tplink_wma301-v2.manifest |",
             "\t\twhile IFS= read -r pkg; do",
-            "\t\t\t$(CP) $(PACKAGE_DIR_ALL)/$$pkg.$(PACKAGE_SUFFIX) $(PKG_BUILD_DIR)/packages/;",
+            "\t\t\tcp -fpL $(PACKAGE_DIR_ALL)/$$pkg.$(PACKAGE_SUFFIX) $(PKG_BUILD_DIR)/packages/;",
             "\t\tdone",
         )),
     )

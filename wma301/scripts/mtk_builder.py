@@ -48,6 +48,10 @@ def export(tree: Path, output: Path) -> str:
     tools = tree / "staging_dir/host/bin"
     verify_persistent(images, tools, tree / "files", REVISION)
     build_archive, = images.glob("*-imagebuilder-*.tar.zst")
+    entries = subprocess.check_output(["tar", "--zstd", "-tvf", str(build_archive)], text=True).splitlines()
+    apk_entries = [line for line in entries if "/packages/" in line and line.endswith(".apk")]
+    require(bool(apk_entries) and not any(line.startswith("l") for line in apk_entries),
+            "vendor ImageBuilder must package regular APK files, not symlinks")
     output.mkdir(parents=True, exist_ok=False)
     shutil.copy2(build_archive, output / ARCHIVE)
     shutil.copy2(images / MANIFEST, output / BUILDER_MANIFEST)
@@ -118,7 +122,10 @@ def repack(bundle: Path, tag: str, output: Path, epoch: int) -> None:
         # OpenWrt's bundled host openssl rejects Ubuntu's OpenSSL 3.0 providers stanza.
         env.setdefault("OPENSSL_CONF", "/dev/null")
         subprocess.run(["make", "-s", "_check_keys"], cwd=builder, env=env, check=True)
-        apks = sorted(p.name for p in (builder / "packages").glob("*.apk"))
+        apk_paths = sorted((builder / "packages").glob("*.apk"))
+        require(all(not p.is_symlink() and p.is_file() for p in apk_paths),
+                "vendor Builder contains broken APK symlinks instead of regular files")
+        apks = [p.name for p in apk_paths]
         require(bool(apks), "vendor Builder contains no local APKs")
         mkndx = [
             str(builder / "staging_dir/host/bin/apk"),

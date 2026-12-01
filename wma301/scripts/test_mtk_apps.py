@@ -105,4 +105,5 @@ mtwifi_uc = (mtk_files / "lib/wifi/mtwifi.uc").read_text()
 for token in ('"scs": 1', '"greenap":', '"ieee80211k": 1', '"ieee80211v": 1', '"ieee80211r": 1'):
     assert token in mtwifi_uc, f"missing {token} in mtwifi.uc"
 
+assert "cp -fpL $(PACKAGE_DIR_ALL)/$$pkg.$(PACKAGE_SUFFIX)" in (HERE.parent / "scripts/prepare_mtk.py").read_text()
 print("PASS: vendor app selection, telemetry integration and safeguards")
