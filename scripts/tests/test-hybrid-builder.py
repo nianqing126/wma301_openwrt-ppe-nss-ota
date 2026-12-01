@@ -443,7 +443,8 @@ assert "refresh-hybrid-builder.sh" in workflow and "build-immortalwrt-hybrid.sh"
 assert "needs.refresh.result == 'failure'" in workflow  # failed refresh falls back to full
 assert "hybrid_builder.py decide" in workflow and "host_key" in workflow
 assert "--prerelease" in publish and "firmware-immortalwrt.yml" in publish
-assert 'startswith("Hybrid ImageBuilder")' in workflow and "Hybrid ImageBuilder + SDK" in publish
+assert 'any(.assets[]?; .name == "snapshot-lock.json")' in workflow
+assert 'any(.assets[]?; .name == "official-apks.json")' in workflow
 assert "schedule:" not in (ROOT / ".github/workflows/builder-immortalwrt.yml").read_text()
 assert "push:" not in (ROOT / ".github/workflows/builder-incremental.yml").read_text()
 hybrid_wf = (ROOT / ".github/workflows/builder-immortalwrt-hybrid.yml").read_text()

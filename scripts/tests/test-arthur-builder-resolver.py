@@ -23,7 +23,7 @@ def release(tag, hybrid, pre, published):
         "tag_name": tag,
         "draft": False,
         "prerelease": pre,
-        "name": "Hybrid ImageBuilder + SDK r42542" if hybrid else "Full Source Builder",
+        "name": "RE-SS-01 · ImageBuilder · 827215b2",
         "published_at": published,
         "assets": [{"name": x} for x in assets],
     }
@@ -50,6 +50,8 @@ bad = [
     ([dict(trial, draft=True), old], policy, ""),
     ([dict(trial, assets=[]), old], policy, ""),
     ([dict(trial, assets=old["assets"]), old], policy, ""),
+    ([dict(old, assets=old["assets"] + [{"name": "snapshot-lock.json"}])],
+     policy, old["tag_name"]),
 ]
 for releases, config, request in bad:
     try:

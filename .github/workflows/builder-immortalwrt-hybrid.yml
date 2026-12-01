@@ -131,14 +131,17 @@ jobs:
           set -Eeuo pipefail
           REL="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
             '[.[] | select(.draft == false and (.tag_name | startswith("imm-builder-"))
-                     and ((.name // "") | startswith("Hybrid ImageBuilder")))]
+                     and any(.assets[]?; .name == "snapshot-lock.json")
+                     and any(.assets[]?; .name == "official-apks.json")
+                     and any(.assets[]?; .name == "sdk-metadata.json"))]
              | sort_by(.published_at) | last // {}')"
           TAG="$(jq -r '.tag_name // ""' <<< "$REL")"
           PRE="$(jq -r 'if has("prerelease") then .prerelease else true end' <<< "$REL")"
           mkdir -p out-parent
           if [[ -n "$TAG" ]]; then
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D out-parent -p builder-metadata.json
-            [[ "$(jq -r .tag out-parent/builder-metadata.json)" == "$TAG" ]]
+            jq -e --arg tag "$TAG" '.tag == $tag and .build_mode == "hybrid"' \
+              out-parent/builder-metadata.json >/dev/null
           fi
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
       - name: Find latest compatible userland layer, if any
