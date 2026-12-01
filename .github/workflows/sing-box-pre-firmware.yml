@@ -1,22 +1,11 @@
-name: Firmware preview - sing-box 1.15.0-alpha.13 (Arthur and MX4200 v1)
+name: Firmware test - RE-SS-01 with sing-box 1.15.0-alpha.13
 
-# Build experimental firmware from ABI-matched ImageBuilders and upload Actions artifacts.
+# Build experimental firmware from an ABI-matched ImageBuilder and upload the Actions artifact.
 on:
   push:
     branches: [feat/sing-box-v1.15.0-alpha.13]
     paths: [".github/workflows/sing-box-pre-firmware.yml"]
   workflow_dispatch:
-    inputs:
-      mx_source_run_id:
-        type: string
-        description: "Successful MX4200 v1 Hybrid Builder run with OTA dependencies"
-        default: "43611524129"
-        required: true
-      mx_source_commit:
-        type: string
-        description: "Exact MX4200 Builder source commit"
-        default: "2f7fc8c7b2e8e9b7edea066e42b9fd57f7d64610"
-        required: true
 
 permissions:
   contents: write
@@ -50,7 +39,7 @@ jobs:
           jq -e '.version == "1.15.0-alpha.13" and .architecture == "aarch64"' "$RUNNER_TEMP/core-check/sing-box-core.json" >/dev/null
 
   arthur:
-    name: Arthur - rebuild read-only SquashFS from released Builder
+    name: RE-SS-01 - rebuild read-only SquashFS from released Builder
     needs: preflight
     uses: ./.github/workflows/firmware-immortalwrt.yml
     with:
@@ -59,14 +48,4 @@ jobs:
       sing_box_pre_version: "1.15.0-alpha.13"
       publish_release: false
       publish_policy: "no"
-    secrets: inherit
-
-  mx4200v1:
-    name: MX4200 v1 - rebuild firmware from verified ipq807x Builder
-    needs: preflight
-    uses: ./.github/workflows/mx4200v1-fast-repack.yml
-    with:
-      source_run_id: ${{ inputs.mx_source_run_id || '43611524129' }}
-      source_commit: ${{ inputs.mx_source_commit || '2f7fc8c7b2e8e9b7edea066e42b9fd57f7d64610' }}
-      sing_box_pre_version: "1.15.0-alpha.13"
     secrets: inherit

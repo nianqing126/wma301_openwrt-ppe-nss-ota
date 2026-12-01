@@ -1,0 +1,710 @@
+diff --git a/drivers/net/ethernet/mediatek/Kconfig b/drivers/net/ethernet/mediatek/Kconfig
+index 64909b09e..5de2bab3a 100644
+--- a/drivers/net/ethernet/mediatek/Kconfig
++++ b/drivers/net/ethernet/mediatek/Kconfig
+@@ -33,4 +33,14 @@ config NET_MEDIATEK_STAR_EMAC
+ 	  This driver supports the ethernet MAC IP first used on
+ 	  MediaTek MT85** SoCs.
+ 
++config MEDIATEK_NETSYS_V2
++	bool
++
++config NET_MEDIATEK_HNAT
++	tristate "MediaTek MT7981 hardware NAT"
++	depends on ARCH_MEDIATEK && NET_MEDIATEK_SOC && IPV6 && NF_CONNTRACK && NF_NAT
++	select MEDIATEK_NETSYS_V2
++	help
++	  MediaTek vendor hardware NAT and Wi-Fi offload for MT7981.
++
+ endif #NET_VENDOR_MEDIATEK
+diff --git a/drivers/net/ethernet/mediatek/Makefile b/drivers/net/ethernet/mediatek/Makefile
+index 03e008fbc..73e64604e 100644
+--- a/drivers/net/ethernet/mediatek/Makefile
++++ b/drivers/net/ethernet/mediatek/Makefile
+@@ -11,3 +11,4 @@ mtk_eth-$(CONFIG_NET_MEDIATEK_SOC_WED) += mtk_wed_debugfs.o
+ endif
+ obj-$(CONFIG_NET_MEDIATEK_SOC_WED) += mtk_wed_ops.o
+ obj-$(CONFIG_NET_MEDIATEK_STAR_EMAC) += mtk_star_emac.o
++obj-$(CONFIG_NET_MEDIATEK_HNAT) += mtk_hnat/
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index 221ce72d2..30aa768c2 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -38,6 +38,13 @@
+ #include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++#include "mtk_hnat/nf_hnat_mtk.h"
++
++struct net_device __rcu *g_rx_ppdev;
++EXPORT_SYMBOL_GPL(g_rx_ppdev);
++#endif
++
+ static int mtk_msg_level = -1;
+ module_param_named(msg_level, mtk_msg_level, int, 0);
+ MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
+@@ -1881,6 +1888,17 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 	state.tx_buf->type = MTK_TYPE_SKB;
+ 	state.tx_buf->data = skb;
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++	if (eth->vendor_hnat && HNAT_SKB_CB2(skb)->magic == 0x78681415) {
++		struct mtk_tx_dma_v2 *desc = (struct mtk_tx_dma_v2 *)itxd;
++		u32 txd4 = READ_ONCE(desc->txd4);
++
++		txd4 &= ~(TX_DMA_FPORT_MASK_V2 << TX_DMA_FPORT_SHIFT_V2);
++		txd4 |= PSE_PPE0_PORT << TX_DMA_FPORT_SHIFT_V2;
++		WRITE_ONCE(desc->txd4, txd4);
++	}
++#endif
++
+ 	netdev_tx_sent_queue(txq, skb->len);
+ 	skb_tx_timestamp(skb);
+ 
+@@ -2466,11 +2484,18 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
+ 	int done = 0, bytes = 0;
+ 	dma_addr_t dma_addr = DMA_MAPPING_ERROR;
+ 	int ppe_idx = 0;
++	struct net_device *rx_ppdev = NULL;
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++	rcu_read_lock();
++	if (eth->vendor_hnat)
++		rx_ppdev = rcu_dereference(g_rx_ppdev);
++#endif
+ 	while (done < budget) {
+ 		unsigned int pktlen, *rxdcsum;
+ 		struct net_device *netdev;
+ 		u32 hash, reason;
++		bool to_ppd = false;
+ 		int mac = 0;
+ 
+ 		ring = mtk_get_rx_ring(eth);
+@@ -2501,7 +2526,15 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
+ 			}
+ 		} else if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628) &&
+ 			   !(trxd.rxd4 & RX_DMA_SPECIAL_TAG)) {
+-			mac = RX_DMA_GET_SPORT(trxd.rxd4) - 1;
++			u32 sport = RX_DMA_GET_SPORT(trxd.rxd4);
++
++			if (eth->vendor_hnat && sport == PSE_QDMA_TX_PORT) {
++				if (!rx_ppdev)
++					goto release_desc;
++				to_ppd = true;
++			} else {
++				mac = sport - 1;
++			}
+ 		}
+ 
+ 		if (unlikely(mac < 0 || mac >= MTK_MAX_DEVS ||
+@@ -2635,9 +2668,36 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
+ 				skb_dst_set_noref(skb, &eth->dsa_meta[port]->dst);
+ 		}
+ 
+-		if (reason == MTK_PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED)
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++		if (eth->vendor_hnat && skb_headroom(skb) >= FOE_INFO_LEN + ETH_HLEN &&
++		    !skb_metadata_len(skb)) {
++			struct hnat_desc *desc = skb_hnat_info(skb);
++
++			memset(desc, 0, sizeof(*desc));
++			memcpy(desc, &trxd.rxd4, sizeof(trxd.rxd4));
++			skb_hnat_alg(skb) = 0;
++			skb_hnat_filled(skb) = 0;
++			skb_hnat_magic_tag(skb) = HNAT_MAGIC_TAG;
++			skb_hnat_set_ppe_id(skb, ppe_idx);
++			if (reason == MTK_PPE_CPU_REASON_HIT_BIND_FORCE_CPU) {
++				u32 sport = skb_hnat_sport(skb);
++
++				skb->pkt_type = PACKET_HOST;
++				if (rx_ppdev && (sport == PSE_WDMA0_PORT ||
++						 sport == PSE_WDMA1_PORT))
++					to_ppd = true;
++			}
++		}
++#endif
++		if (!eth->vendor_hnat &&
++		    reason == MTK_PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED)
+ 			mtk_ppe_check_skb(eth->ppe[ppe_idx], skb, hash, -1, 0);
+ 
++		if (unlikely(to_ppd)) {
++			skb->dev = rx_ppdev;
++			skb->protocol = eth_hdr(skb)->h_proto;
++		}
++
+ 		skb_record_rx_queue(skb, 0);
+ 		napi_gro_receive(napi, skb);
+ 
+@@ -2680,6 +2740,9 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
+ 	if (xdp_flush)
+ 		xdp_do_flush();
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++	rcu_read_unlock();
++#endif
+ 	return done;
+ }
+ 
+@@ -3852,6 +3915,7 @@ static void mtk_update_dsa_queue_map(struct mtk_eth *eth)
+ 		}
+ 		base += rank;
+ 	}
++	WRITE_ONCE(eth->dsa_queue_count, base - MTK_MAX_DEVS);
+ }
+ 
+ static int mtk_device_event(struct notifier_block *n, unsigned long event, void *ptr)
+@@ -3963,6 +4027,10 @@ static int mtk_open(struct net_device *dev)
+ 				target_mac->ppe_idx = 0;
+ 				gdm_config = soc->reg_map->gdma_to_ppe[0];
+ 			}
++			/* Vendor HNAT takes ownership after its PPE is initialized. */
++			if (eth->vendor_hnat)
++				gdm_config = MTK_GDMA_TO_PDMA;
++
+ 			mtk_gdm_config(eth, target_mac->id, gdm_config);
+ 		}
+ 
+@@ -4851,6 +4919,9 @@ static void mtk_pending_work(struct work_struct *work)
+ 		mtk_w32(eth, val, MTK_FE_GLO_CFG(i));
+ 	}
+ 
++	if (eth->vendor_hnat && eth->netdev[0])
++		call_netdevice_notifiers(MTK_FE_RESET_NAT_DONE, eth->netdev[0]);
++
+ 	clear_bit(MTK_RESETTING, &eth->state);
+ 
+ 	mtk_wed_fe_reset_complete();
+@@ -5848,7 +5919,11 @@ static int mtk_probe(struct platform_device *pdev)
+ 			goto err_free_dev;
+ 	}
+ 
+-	if (eth->soc->offload_version) {
++	eth->vendor_hnat = IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT) &&
++			  eth->soc->caps == MT7981_CAPS &&
++			  of_property_read_bool(pdev->dev.of_node, "mediatek,vendor-hnat");
++
++	if (!eth->vendor_hnat && eth->soc->offload_version) {
+ 		u8 ppe_num = eth->soc->ppe_num;
+ 
+ 		ppe_num = min_t(u8, ARRAY_SIZE(eth->ppe), ppe_num);
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+index da3815f7a..10b227394 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -98,6 +98,12 @@
+ /* Frame Engine Interrupt Status Register */
+ #define MTK_INT_STATUS2		0x08
+ #define MTK_FE_INT_ENABLE	0x0c
++#define MTK_FE_INT_ENABLE2	0x2c
++#define MTK_FE_INT2_PPE0_FLOW_CHK	BIT(28)
++#define MTK_FE_INT2_PPE1_FLOW_CHK	BIT(29)
++
++/* Vendor MT7981 HNAT netdevice event, sent with RTNL held. */
++#define MTK_FE_RESET_NAT_DONE	0x4001
+ #define MTK_FE_INT_FQ_EMPTY	BIT(8)
+ #define MTK_FE_INT_TSO_FAIL	BIT(12)
+ #define MTK_FE_INT_TSO_ILLEGAL	BIT(13)
+@@ -1377,6 +1383,8 @@ struct mtk_soc_data {
+  */
+ 
+ struct mtk_eth {
++	bool vendor_hnat;
++	u8 dsa_queue_count;
+ 	struct device			*dev;
+ 	struct device			*dma_dev;
+ 	void __iomem			*base;
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+index 0c5de6034..dfd2d4002 100644
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+@@ -828,6 +828,11 @@ mtk_eth_setup_tc_block(struct net_device *dev, struct flow_block_offload *f)
+ int mtk_eth_setup_tc(struct net_device *dev, enum tc_setup_type type,
+ 		     void *type_data)
+ {
++	struct mtk_mac *mac = netdev_priv(dev);
++
++	if (mac->hw->vendor_hnat)
++		return -EOPNOTSUPP;
++
+ 	switch (type) {
+ 	case TC_SETUP_BLOCK:
+ 	case TC_SETUP_FT:
+diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
+index 14fa87a8e..7f8f11f13 100644
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -55,6 +55,11 @@
+ #include <net/net_namespace.h>
+ #include <net/netns/generic.h>
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++#include <linux/netfilter.h>
++#include <net/netfilter/nf_flow_table.h>
++#endif
++
+ #define PPP_VERSION	"2.4.2"
+ 
+ /*
+@@ -1552,6 +1557,25 @@ ppp_get_stats64(struct net_device *dev, struct rtnl_link_stats64 *stats64)
+ 	dev_fetch_sw_netstats(stats64, dev->tstats);
+ }
+ 
++static int ppp_flow_offload_stats64_add(struct net_device *dev,
++					const struct rtnl_link_stats64 *stats64)
++{
++	struct pcpu_sw_netstats *tstats;
++
++	if (!dev->tstats)
++		return -EINVAL;
++
++	tstats = this_cpu_ptr(dev->tstats);
++	u64_stats_update_begin(&tstats->syncp);
++	u64_stats_add(&tstats->rx_packets, stats64->rx_packets);
++	u64_stats_add(&tstats->rx_bytes, stats64->rx_bytes);
++	u64_stats_add(&tstats->tx_packets, stats64->tx_packets);
++	u64_stats_add(&tstats->tx_bytes, stats64->tx_bytes);
++	u64_stats_update_end(&tstats->syncp);
++
++	return 0;
++}
++
+ static int ppp_dev_init(struct net_device *dev)
+ {
+ 	struct ppp *ppp;
+@@ -1620,6 +1644,28 @@ static int ppp_fill_forward_path(struct net_device_path_ctx *ctx,
+ 	return chan->ops->fill_forward_path(ctx, path, chan);
+ }
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++static int ppp_flow_offload_check(struct flow_offload_hw_path *path)
++{
++	struct ppp *ppp = netdev_priv(path->dev);
++	struct ppp_channel *chan;
++	struct channel *pch;
++
++	if (ppp->flags & SC_MULTILINK)
++		return -EOPNOTSUPP;
++
++	if (list_empty(&ppp->channels))
++		return -ENODEV;
++
++	pch = list_first_entry(&ppp->channels, struct channel, clist);
++	chan = pch->chan;
++	if (!chan->ops->flow_offload_check)
++		return -EOPNOTSUPP;
++
++	return chan->ops->flow_offload_check(chan, path);
++}
++#endif /* CONFIG_NF_FLOW_TABLE */
++
+ static const struct net_device_ops ppp_netdev_ops = {
+ 	.ndo_init	 = ppp_dev_init,
+ 	.ndo_uninit      = ppp_dev_uninit,
+@@ -1627,6 +1673,10 @@ static const struct net_device_ops ppp_netdev_ops = {
+ 	.ndo_siocdevprivate = ppp_net_siocdevprivate,
+ 	.ndo_get_stats64 = ppp_get_stats64,
+ 	.ndo_fill_forward_path = ppp_fill_forward_path,
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	.ndo_flow_offload_check = ppp_flow_offload_check,
++#endif
++	.ndo_flow_offload_stats64_add = ppp_flow_offload_stats64_add,
+ };
+ 
+ static const struct device_type ppp_type = {
+diff --git a/drivers/net/ppp/pppoe.c b/drivers/net/ppp/pppoe.c
+index 8c972db22..3f4d3c50d 100644
+--- a/drivers/net/ppp/pppoe.c
++++ b/drivers/net/ppp/pppoe.c
+@@ -73,6 +73,11 @@
+ #include <linux/proc_fs.h>
+ #include <linux/seq_file.h>
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++#include <linux/netfilter.h>
++#include <net/netfilter/nf_flow_table.h>
++#endif
++
+ #include <linux/nsproxy.h>
+ #include <net/net_namespace.h>
+ #include <net/netns/generic.h>
+@@ -1007,9 +1012,37 @@ static int pppoe_fill_forward_path(struct net_device_path_ctx *ctx,
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++static int pppoe_flow_offload_check(struct ppp_channel *chan,
++				    struct flow_offload_hw_path *path)
++{
++	struct sock *sk = (struct sock *)chan->private;
++	struct pppox_sock *po = pppox_sk(sk);
++	struct net_device *dev = po->pppoe_dev;
++
++	if (sock_flag(sk, SOCK_DEAD) ||
++	    !(sk->sk_state & PPPOX_CONNECTED) || !dev)
++		return -ENODEV;
++
++	path->dev = po->pppoe_dev;
++	path->flags |= BIT(DEV_PATH_PPPOE);
++	memcpy(path->eth_src, po->pppoe_dev->dev_addr, ETH_ALEN);
++	memcpy(path->eth_dest, po->pppoe_pa.remote, ETH_ALEN);
++	path->pppoe_sid = be16_to_cpu(po->num);
++
++	if (path->dev->netdev_ops->ndo_flow_offload_check)
++		return path->dev->netdev_ops->ndo_flow_offload_check(path);
++
++	return 0;
++}
++#endif /* CONFIG_NF_FLOW_TABLE */
++
+ static const struct ppp_channel_ops pppoe_chan_ops = {
+ 	.start_xmit = pppoe_xmit,
+ 	.fill_forward_path = pppoe_fill_forward_path,
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	.flow_offload_check = pppoe_flow_offload_check,
++#endif
+ };
+ 
+ static int pppoe_recvmsg(struct socket *sock, struct msghdr *m,
+diff --git a/drivers/net/wireless/Kconfig b/drivers/net/wireless/Kconfig
+index c6599594d..24db2b2ee 100644
+--- a/drivers/net/wireless/Kconfig
++++ b/drivers/net/wireless/Kconfig
+@@ -18,6 +18,15 @@ menuconfig WLAN
+ 
+ if WLAN
+ 
++config MTK_VENDOR_WIFI
++	bool "MediaTek MT7981 vendor wireless support"
++	depends on ARCH_MEDIATEK && MTD
++	select WIRELESS_EXT
++	select WEXT_PRIV
++	help
++	  Enable the register-bus and EEPROM helpers used by the MT7981
++	  vendor wireless driver.
++
+ source "drivers/net/wireless/admtek/Kconfig"
+ source "drivers/net/wireless/ath/Kconfig"
+ source "drivers/net/wireless/atmel/Kconfig"
+diff --git a/drivers/net/wireless/Makefile b/drivers/net/wireless/Makefile
+index e1c4141c6..cb6e7479d 100644
+--- a/drivers/net/wireless/Makefile
++++ b/drivers/net/wireless/Makefile
+@@ -11,6 +11,7 @@ obj-$(CONFIG_WLAN_VENDOR_INTEL) += intel/
+ obj-$(CONFIG_WLAN_VENDOR_INTERSIL) += intersil/
+ obj-$(CONFIG_WLAN_VENDOR_MARVELL) += marvell/
+ obj-$(CONFIG_WLAN_VENDOR_MEDIATEK) += mediatek/
++obj-$(CONFIG_MTK_VENDOR_WIFI) += wifi_utility/
+ obj-$(CONFIG_WLAN_VENDOR_MICROCHIP) += microchip/
+ obj-$(CONFIG_WLAN_VENDOR_PURELIFI) += purelifi/
+ obj-$(CONFIG_WLAN_VENDOR_QUANTENNA) += quantenna/
+diff --git a/include/linux/netdevice.h b/include/linux/netdevice.h
+index f7c96ef18..2f8a96f6f 100644
+--- a/include/linux/netdevice.h
++++ b/include/linux/netdevice.h
+@@ -879,6 +879,7 @@ enum net_device_path_type {
+ 	DEV_PATH_DSA,
+ 	DEV_PATH_MTK_WDMA,
+ 	DEV_PATH_IEEE80211,
++	DEV_PATH_TNL,
+ };
+ 
+ struct net_device_path {
+@@ -1053,6 +1054,8 @@ struct netdev_net_notifier {
+ 	struct notifier_block *nb;
+ };
+ 
++struct flow_offload_hw_path;
++
+ /*
+  * This structure defines the management hooks for network devices.
+  * The following hooks can be defined; unless noted otherwise, they are
+@@ -1321,6 +1324,23 @@ struct netdev_net_notifier {
+  * int (*ndo_bridge_dellink)(struct net_device *dev, struct nlmsghdr *nlh,
+  *			     u16 flags);
+  *
++ * int (*ndo_flow_offload_check)(struct flow_offload_hw_path *path);
++ *	For virtual devices like bridges, vlan, and pppoe, fill in the
++ *	underlying network device that can be used for offloading connections.
++ *	Return an error if offloading is not supported.
++ *
++ * int (*ndo_flow_offload_stats64_add)(struct net_device *dev,
++ *				       const struct rtnl_link_stats64 *stats64);
++ *	Updates the software statistics for a virtual upper device (e.g., VLAN)
++ *	to account for hardware-offloaded traffic.
++ *	When a flow is offloaded to hardware, packets bypass the CPU, and thus
++ *	the software counters of such virtual devices become inaccurate. This
++ *	function corrects this by adding the hardware-reported byte and packet
++ *	counts (@stats64) to the device's per-CPU software statistics.
++ *	As a result, ndo_get_stats64() can return an accurate total that
++ *	includes both software-path and offloaded traffic.
++ *	Returns 0 on success, or a negative errno on failure.
++ *
+  * int (*ndo_change_carrier)(struct net_device *dev, bool new_carrier);
+  *	Called to change device carrier. Soft-devices (like dummy, team, etc)
+  *	which do not represent real hardware may define this to allow their
+@@ -1614,6 +1634,9 @@ struct net_device_ops {
+ 	int			(*ndo_bridge_dellink)(struct net_device *dev,
+ 						      struct nlmsghdr *nlh,
+ 						      u16 flags);
++	int			(*ndo_flow_offload_check)(struct flow_offload_hw_path *path);
++	int			(*ndo_flow_offload_stats64_add)(struct net_device *dev,
++						       const struct rtnl_link_stats64 *stats64);
+ 	int			(*ndo_change_carrier)(struct net_device *dev,
+ 						      bool new_carrier);
+ 	int			(*ndo_get_phys_port_id)(struct net_device *dev,
+diff --git a/include/linux/ppp_channel.h b/include/linux/ppp_channel.h
+index f73fbea0d..947d1086f 100644
+--- a/include/linux/ppp_channel.h
++++ b/include/linux/ppp_channel.h
+@@ -33,6 +33,9 @@ struct ppp_channel_ops {
+ 	int	(*fill_forward_path)(struct net_device_path_ctx *,
+ 				     struct net_device_path *,
+ 				     const struct ppp_channel *);
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	int	(*flow_offload_check)(struct ppp_channel *, struct flow_offload_hw_path *);
++#endif
+ };
+ 
+ struct ppp_channel {
+diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
+index d733d2611..ea7ef2c96 100644
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -192,6 +192,30 @@ struct flow_offload {
+ 	struct rcu_head				rcu_head;
+ };
+ 
++enum flow_offload_tnl {
++	FLOW_OFFLOAD_TNL_GRETAP,
++	FLOW_OFFLOAD_TNL_PPTP,
++	FLOW_OFFLOAD_TNL_L2TP_V2,
++	FLOW_OFFLOAD_TNL_L2TP_V3,
++	FLOW_OFFLOAD_TNL_VXLAN,
++	FLOW_OFFLOAD_NATT,
++	__FLOW_OFFLOAD_MAX,
++};
++
++struct flow_offload_hw_path {
++	struct net_device *dev;
++	struct net_device *virt_dev;
++	u32 flags;
++	u32 tnl_type;
++
++	u8 eth_src[ETH_ALEN];
++	u8 eth_dest[ETH_ALEN];
++	u16 vlan_proto;
++	u16 vlan_id;
++	u16 pppoe_sid;
++	u16 dsa_port;
++};
++
+ #define NF_FLOW_TIMEOUT (30 * HZ)
+ #define nf_flowtable_time_stamp	(u32)jiffies
+ 
+diff --git a/net/8021q/vlan_dev.c b/net/8021q/vlan_dev.c
+index 6293231b1..528c9db2c 100644
+--- a/net/8021q/vlan_dev.c
++++ b/net/8021q/vlan_dev.c
+@@ -29,6 +29,11 @@
+ #include <net/macsec.h>
+ #include <net/netdev_lock.h>
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++#include <linux/netfilter.h>
++#include <net/netfilter/nf_flow_table.h>
++#endif
++
+ #include "vlan.h"
+ #include "vlanproc.h"
+ #include <linux/if_vlan.h>
+@@ -676,6 +681,26 @@ static void vlan_dev_get_stats64(struct net_device *dev,
+ 	stats->tx_dropped = tx_dropped;
+ }
+ 
++static int vlan_dev_flow_offload_stats64_add(struct net_device *dev,
++					     const struct rtnl_link_stats64 *stats64)
++{
++	struct vlan_dev_priv *vlan = vlan_dev_priv(dev);
++	struct vlan_pcpu_stats *vstats;
++
++	if (!vlan->vlan_pcpu_stats)
++		return -EINVAL;
++
++	vstats = this_cpu_ptr(vlan->vlan_pcpu_stats);
++	u64_stats_update_begin(&vstats->syncp);
++	u64_stats_add(&vstats->rx_packets, stats64->rx_packets);
++	u64_stats_add(&vstats->rx_bytes, stats64->rx_bytes);
++	u64_stats_add(&vstats->tx_packets, stats64->tx_packets);
++	u64_stats_add(&vstats->tx_bytes, stats64->tx_bytes);
++	u64_stats_update_end(&vstats->syncp);
++
++	return 0;
++}
++
+ #ifdef CONFIG_NET_POLL_CONTROLLER
+ static void vlan_dev_poll_controller(struct net_device *dev)
+ {
+@@ -981,6 +1006,28 @@ static const struct macsec_ops macsec_offload_ops = {
+ 
+ #endif
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++static int vlan_dev_flow_offload_check(struct flow_offload_hw_path *path)
++{
++	struct net_device *dev = path->dev;
++	struct vlan_dev_priv *vlan = vlan_dev_priv(dev);
++
++	if (path->flags & BIT(DEV_PATH_VLAN))
++		return -EEXIST;
++
++	path->flags |= BIT(DEV_PATH_VLAN);
++	path->vlan_proto = vlan->vlan_proto;
++	path->vlan_id = vlan->vlan_id;
++	path->virt_dev = dev;
++	path->dev = vlan->real_dev;
++
++	if (vlan->real_dev->netdev_ops->ndo_flow_offload_check)
++		return vlan->real_dev->netdev_ops->ndo_flow_offload_check(path);
++
++	return 0;
++}
++#endif /* CONFIG_NF_FLOW_TABLE */
++
+ static const struct ethtool_ops vlan_ethtool_ops = {
+ 	.get_link_ksettings	= vlan_ethtool_get_link_ksettings,
+ 	.get_drvinfo	        = vlan_ethtool_get_drvinfo,
+@@ -1020,6 +1067,10 @@ static const struct net_device_ops vlan_netdev_ops = {
+ 	.ndo_fix_features	= vlan_dev_fix_features,
+ 	.ndo_get_iflink		= vlan_dev_get_iflink,
+ 	.ndo_fill_forward_path	= vlan_dev_fill_forward_path,
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	.ndo_flow_offload_check = vlan_dev_flow_offload_check,
++#endif
++	.ndo_flow_offload_stats64_add = vlan_dev_flow_offload_stats64_add,
+ 	.ndo_hwtstamp_get	= vlan_hwtstamp_get,
+ 	.ndo_hwtstamp_set	= vlan_hwtstamp_set,
+ };
+diff --git a/net/bridge/br_device.c b/net/bridge/br_device.c
+index 3055a7295..8e3e95f71 100644
+--- a/net/bridge/br_device.c
++++ b/net/bridge/br_device.c
+@@ -14,6 +14,10 @@
+ #include <linux/ethtool.h>
+ #include <linux/list.h>
+ #include <linux/netfilter_bridge.h>
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++#include <linux/netfilter.h>
++#include <net/netfilter/nf_flow_table.h>
++#endif
+ 
+ #include <linux/uaccess.h>
+ #include <net/netdev_lock.h>
+@@ -436,6 +440,44 @@ static const struct ethtool_ops br_ethtool_ops = {
+ 	.get_link_ksettings	 = br_get_link_ksettings,
+ };
+ 
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++/* Resolve egress path for (DMAC, vid) on a bridge.
++ *
++ * Returns 0 on FDB hit; -ENOENT on miss (unknown unicast / would flood).
++ * On a forwarding hit, path->dev is updated to the egress slave; on a
++ * BR_FDB_LOCAL hit, path->dev is left unchanged so callers can tell
++ * host-bound from forwarded.
++ */
++static int br_flow_offload_check(struct flow_offload_hw_path *path)
++{
++	struct net_device *dev = path->dev;
++	struct net_bridge *br = netdev_priv(dev);
++	struct net_bridge_fdb_entry *f;
++	struct net_bridge_port *dst;
++
++	if (!(path->flags & BIT(DEV_PATH_ETHERNET)))
++		return -EINVAL;
++
++	f = br_fdb_find_rcu(br, path->eth_dest, path->vlan_id);
++	if (!f)
++		return -ENOENT;
++
++	/* Host-bound: bridge/port self or user-added permanent entry. */
++	if (test_bit(BR_FDB_LOCAL, &f->flags))
++		return 0;
++
++	dst = READ_ONCE(f->dst);
++	if (!dst)
++		return -ENOENT;
++
++	path->dev = dst->dev;
++	if (path->dev->netdev_ops->ndo_flow_offload_check)
++		return path->dev->netdev_ops->ndo_flow_offload_check(path);
++
++	return 0;
++}
++#endif /* CONFIG_NF_FLOW_TABLE */
++
+ static const struct net_device_ops br_netdev_ops = {
+ 	.ndo_open		 = br_dev_open,
+ 	.ndo_stop		 = br_dev_stop,
+@@ -471,6 +513,9 @@ static const struct net_device_ops br_netdev_ops = {
+ 	.ndo_bridge_dellink	 = br_dellink,
+ 	.ndo_features_check	 = passthru_features_check,
+ 	.ndo_fill_forward_path	 = br_fill_forward_path,
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	.ndo_flow_offload_check	 = br_flow_offload_check,
++#endif
+ };
+ 
+ static const struct device_type br_type = {
+diff --git a/net/dsa/user.c b/net/dsa/user.c
+index 9eb64c1b5..420638ad6 100644
+--- a/net/dsa/user.c
++++ b/net/dsa/user.c
+@@ -22,6 +22,10 @@
+ #include <net/dcbnl.h>
+ #include <linux/netpoll.h>
+ #include <linux/string.h>
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++#include <linux/netfilter.h>
++#include <net/netfilter/nf_flow_table.h>
++#endif
+ 
+ #include "conduit.h"
+ #include "dsa.h"
+@@ -2601,6 +2605,27 @@ static int dsa_user_hwtstamp_set(struct net_device *dev,
+ 	return ds->ops->port_hwtstamp_set(ds, dp->index, cfg, extack);
+ }
+ 
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++static int dsa_flow_offload_check(struct flow_offload_hw_path *path)
++{
++	struct net_device *dev = path->dev;
++	struct dsa_port *dp;
++
++	if (!(path->flags & BIT(DEV_PATH_ETHERNET)))
++		return -EINVAL;
++
++	dp = dsa_user_to_port(dev);
++	path->dsa_port = dp->index;
++	path->dev = dsa_user_to_conduit(dev);
++	path->flags |= BIT(DEV_PATH_DSA);
++
++	if (path->dev->netdev_ops->ndo_flow_offload_check)
++		return path->dev->netdev_ops->ndo_flow_offload_check(path);
++
++	return 0;
++}
++#endif /* CONFIG_NET_MEDIATEK_HNAT */
++
+ static const struct net_device_ops dsa_user_netdev_ops = {
+ 	.ndo_open		= dsa_user_open,
+ 	.ndo_stop		= dsa_user_close,
+@@ -2621,6 +2646,9 @@ static const struct net_device_ops dsa_user_netdev_ops = {
+ 	.ndo_vlan_rx_add_vid	= dsa_user_vlan_rx_add_vid,
+ 	.ndo_vlan_rx_kill_vid	= dsa_user_vlan_rx_kill_vid,
+ 	.ndo_change_mtu		= dsa_user_change_mtu,
++#if IS_ENABLED(CONFIG_NET_MEDIATEK_HNAT)
++	.ndo_flow_offload_check = dsa_flow_offload_check,
++#endif
+ 	.ndo_fill_forward_path	= dsa_user_fill_forward_path,
+ 	.ndo_hwtstamp_get	= dsa_user_hwtstamp_get,
+ 	.ndo_hwtstamp_set	= dsa_user_hwtstamp_set,

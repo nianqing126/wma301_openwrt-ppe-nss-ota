@@ -1,0 +1,12 @@
+--- a/Makefile	2026-11-30 23:32:29.098426599 +0800
++++ b/Makefile	2026-11-30 23:32:29.098449940 +0800
+@@ -16,6 +16,9 @@
+ ccflags-y += -Wno-error=format-extra-args
+ ccflags-y += -Wframe-larger-than=1024
+ 
++# Modern kbuild consumes locally defined compiler flags via ccflags-y.
++ccflags-y += $(EXTRA_CFLAGS)
++
+ ###############################################################################
+ MODULE_NAME := conninfra
+ obj-m += $(MODULE_NAME).o

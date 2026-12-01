@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared OTA regression: three board IDs, isolated release namespaces, one engine."""
+"""Shared OTA regression: board and driver variants, isolated release namespaces, one engine."""
 import importlib.util
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ spec.loader.exec_module(ota)
 
 source = (ROOT / "files/usr/sbin/ppe-update").read_text()
 assert "sysupgrade -T" in source and "cmd_auto()" in source
-assert set(ota.DEVICES) == {"arthur", "mx4200v1", "wma301", "wma301v21"}
+assert set(ota.DEVICES) == {"arthur", "mx4200v1", "wma301", "wma301v21", "wma301mtk"}
 
 
 def prepare_sample(root: Path, device: str):
@@ -31,18 +31,11 @@ def prepare_sample(root: Path, device: str):
 
 with tempfile.TemporaryDirectory() as d:
     root = Path(d)
-    arthur, arthur_tag = prepare_sample(root / "arthur", "arthur")
-    mx, mx_tag = prepare_sample(root / "mx", "mx4200v1")
-    wma, wma_tag = prepare_sample(root / "wma", "wma301")
-    wma21, wma21_tag = prepare_sample(root / "wma21", "wma301v21")
-    src_arthur = (arthur / "usr/sbin/ppe-update").read_text()
-    src_mx = (mx / "usr/sbin/ppe-update").read_text()
-    for device, backend, tag in [
-        ("arthur", src_arthur, arthur_tag),
-        ("mx4200v1", src_mx, mx_tag),
-        ("wma301", (wma / "usr/sbin/ppe-update").read_text(), wma_tag),
-        ("wma301v21", (wma21 / "usr/sbin/ppe-update").read_text(), wma21_tag),
-    ]:
+    samples = {device: prepare_sample(root / device, device) for device in ota.DEVICES}
+    src_arthur = (samples["arthur"][0] / "usr/sbin/ppe-update").read_text()
+    src_mx = (samples["mx4200v1"][0] / "usr/sbin/ppe-update").read_text()
+    for device, (overlay, tag) in samples.items():
+        backend = (overlay / "usr/sbin/ppe-update").read_text()
         cfg = ota.DEVICES[device]
         assert cfg["channel"] in backend
         assert cfg["board"] in backend
@@ -52,11 +45,10 @@ with tempfile.TemporaryDirectory() as d:
         assert 'startswith("' + cfg["tag_prefix"] + '")' in backend
         assert 'sysupgrade -T' in backend
         assert 'apk add' in backend
-        rel = {"arthur": arthur, "mx4200v1": mx, "wma301": wma, "wma301v21": wma21}[device] / "etc/immortal-ppe-ota-release"
+        rel = overlay / "etc/immortal-ppe-ota-release"
         assert "OTA_TAG=" + tag in rel.read_text()
         assert "OTA_CHANNEL=" + cfg["channel"] in rel.read_text()
-        menu = json.loads((({"arthur": arthur, "mx4200v1": mx, "wma301": wma, "wma301v21": wma21}[device]) /
-                           "usr/share/luci/menu.d/zzzz-ota-flash-cache.json").read_text())
+        menu = json.loads((overlay / "usr/share/luci/menu.d/zzzz-ota-flash-cache.json").read_text())
         action = menu["admin/system/flash"]["action"]
         assert action["type"] == "view"
         assert action["path"].startswith("system/flash-ota-b12345-")
@@ -67,7 +59,7 @@ with tempfile.TemporaryDirectory() as d:
     assert "jdcloud,re-ss-01" not in src_mx
     assert "linksys,mx4200v1" not in src_arthur
 
-    for device in ("arthur", "mx4200v1", "wma301", "wma301v21"):
+    for device in ota.DEVICES:
         cfg = ota.DEVICES[device]
         base = root / ("meta-" + device)
         base.mkdir()
@@ -78,10 +70,12 @@ with tempfile.TemporaryDirectory() as d:
         manifest.write_text("pname - 2.0.0\n" * 20)
         data = base / "ota.json"
         tag = cfg["tag_prefix"] + "test-1"
+        builder = "wma301mtk-builder-" + "d" * 24 if device == "wma301mtk" else ""
         ota.metadata(tag, 12345, "a" * 40,
-                     "" if device in ("wma301", "wma301v21") else "b" * 40,
-                     image, manifest, data, source_commit="c" * 40, device=device)
+                     "" if "layout" in cfg else "b" * 40,
+                     image, manifest, data, builder_tag=builder, source_commit="c" * 40, device=device)
         result = json.loads(data.read_text())
+        assert result.get("builder_tag", "") == builder
         assert result["channel"] == cfg["channel"]
         assert result["board"] == cfg["board"]
         assert result["profile"] == cfg["profile"]
@@ -89,7 +83,10 @@ with tempfile.TemporaryDirectory() as d:
         assert result["target"] == cfg["target"]
         assert result["image_sha256"] == ota.sha256(image)
         assert result["manifest_sha256"] == ota.sha256(manifest)
-        wrong_device = "mx4200v1" if device == "arthur" else "arthur"
+        wrong_device = {
+            "arthur": "mx4200v1", "wma301": "wma301mtk", "wma301v21": "wma301mtk",
+            "wma301mtk": "wma301",
+        }.get(device, "arthur")
         try:
             ota.metadata(tag, 12345, "a" * 40, "b" * 40, image, manifest, data,
                          device=wrong_device)
@@ -104,9 +101,9 @@ with tempfile.TemporaryDirectory() as d:
         else:
             raise AssertionError("Cross-channel OTA image identity was accepted")
 
-    wma_shell = (wma / "usr/sbin/ppe-update").read_text()
+    wma_shell = (samples["wma301"][0] / "usr/sbin/ppe-update").read_text()
     assert "ppe-update-wma301-preflight" in wma_shell
-    wma21_shell = (wma21 / "usr/sbin/ppe-update").read_text()
+    wma21_shell = (samples["wma301v21"][0] / "usr/sbin/ppe-update").read_text()
     assert "ppe-update-wma301-preflight" in wma21_shell
     assert "tplink,wma301-v2-1" in wma21_shell
     assert "wma301v21-immortal-filogic" in wma21_shell
@@ -118,6 +115,19 @@ with tempfile.TemporaryDirectory() as d:
     assert 'imm-wma301-' not in src_mx + src_arthur
     assert "ppe_nss_commit" not in json.loads((root / "meta-wma301/ota.json").read_text())
     assert json.loads((root / "meta-wma301/ota.json").read_text())["layout"] == ota.DEVICES["wma301"]["layout"]
+
+    vendor = ota.DEVICES["wma301mtk"]
+    vendor_shell = (samples["wma301mtk"][0] / "usr/sbin/ppe-update").read_text()
+    for name in ("wma301", "wma301v21"):
+        upstream = ota.DEVICES[name]
+        assert all(vendor[key] != upstream[key] for key in
+                   ("tag_prefix", "channel", "group", "image", "manifest"))
+        assert not vendor["tag_prefix"].startswith(upstream["tag_prefix"])
+        assert not upstream["tag_prefix"].startswith(vendor["tag_prefix"])
+        assert upstream["tag_prefix"] not in vendor_shell
+    assert vendor["tag_prefix"] not in wma_shell + wma21_shell
+    assert "WMA301 OTA layout mismatch" in vendor_shell
+    assert vendor_shell.index("ppe-update-wma301-preflight") < vendor_shell.index('sysupgrade -T "$WORK/$IMAGE"')
 
     # Staging MX only: no eMMC platform.sh, no inherited Arthur /etc/fstab,
     # and no old one-time script deleting the newly installed updater.

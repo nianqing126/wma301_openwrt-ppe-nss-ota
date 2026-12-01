@@ -1,0 +1,86 @@
+diff -Naur ra/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c rb/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c
+--- a/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 10:57:18.525636290 +0800
++++ b/drivers/net/wireless/wifi_utility/pci_mediatek_rbus.c	2026-11-30 10:57:18.545005600 +0800
+@@ -183,15 +183,20 @@
+ rbus_read_config(struct pci_bus *bus, unsigned int devfn, int where,
+ 			int size, u32 *value)
+ {
+-	u32 *cr;
++	u32 val = 0;
+ 
+-	if(where >= sizeof(rbus_conf_space))
++	if (where < 0 || size <= 0 || where + size > sizeof(rbus_conf_space)) {
++		*value = ~0U;
+ 		return PCIBIOS_BUFFER_TOO_SMALL;
++	}
+ 
+-	cr = (u32 *) &rbus_conf_space[where];
++	if (devfn != 0) {
++		*value = ~0U;
++		return PCIBIOS_SUCCESSFUL;
++	}
+ 
+-	if(devfn == 0)
+-		*value = *cr;
++	memcpy(&val, &rbus_conf_space[where], min_t(size_t, size, sizeof(val)));
++	*value = val;
+ 	return PCIBIOS_SUCCESSFUL;
+ }
+ 
+@@ -202,11 +207,14 @@
+ 	int i;
+ 	struct platform_device *pdev = bus->sysdata;
+ 
++	if (where < 0 || size <= 0 || where + size > sizeof(rbus_conf_space))
++		return PCIBIOS_BUFFER_TOO_SMALL;
++
+ 	if (devfn != 0)
+ 		goto end;
+ 
+ 	for (i = 0 ; i < size ; i++) {
+-		rbus_conf_space[where + i] = (value << (i * 8)) & 0xff;
++		rbus_conf_space[where + i] = (value >> (i * 8)) & 0xff;
+ 	}
+ 	/*handle vendor specific action*/
+ 	switch(where) {
+@@ -250,16 +258,22 @@
+ 		pci->irq = rbus->irq;
+ 		pci->resource[0].start = rbus->res->start;
+ 		pci->resource[0].end = rbus->res->end;
++		pci->resource[0].flags = rbus->res->flags;
+ 	}
+ 	return 0;
+ }
+ 
++static struct resource rbus_bus_range = {
++	.name	= "rbus_range",
++	.start	= 0,
++	.end	= 0xff,
++	.flags	= IORESOURCE_BUS,
++};
++
+ static int rbus_add_res(struct rbus_dev *rbus)
+ {
+ 	struct device *dev = rbus->dev;
+ 	struct platform_device *pdev = to_platform_device(dev);
+-	struct resource bus_range;
+-
+ 	INIT_LIST_HEAD(&rbus->resources);
+ 	/*resource allocate*/
+ 	rbus->res  = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+@@ -275,14 +289,7 @@
+ 
+ 	pci_add_resource(&rbus->resources, rbus->res);
+ 
+-	bus_range = (struct resource) {
+-		.name	= "rbus_range",
+-		.start	= 0,
+-		.end	= 0xff,
+-		.flags	= IORESOURCE_BUS,
+-	};
+-
+-	pci_add_resource(&rbus->resources, &bus_range);
++	pci_add_resource(&rbus->resources, &rbus_bus_range);
+ 	return 0;
+ }
+ 

@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+USE_PROCD=1
+
+start_service() {
+    /sbin/smp.sh
+}
+
+reload_service() {
+    /sbin/smp.sh
+}
+
+service_triggers() {
+    procd_add_reload_trigger "wireless"
+}

@@ -1,0 +1,33 @@
+--- a/sbin/tempinfo
++++ b/sbin/tempinfo
+@@ -5,9 +5,30 @@
+ IEEE_PATH="/sys/class/ieee80211"
+ THERMAL_PATH="/sys/class/thermal"
+ 
++# MT7981 vendor Wi-Fi reports temperatures in WEXT statistics.
++mtwifi_temp() {
++	local ifname="$1" flags stats
++
++	read -r flags 2>/dev/null < "/sys/class/net/$ifname/flags" || return
++	[ "$((flags & 1))" -ne 0 ] || return
++	stats="$(iwpriv "$ifname" stat 2>/dev/null)" || return
++	printf '%s\n' "$stats" | awk '
++		$1 == "CurrentTemperature" && $2 == "=" && $3 ~ /^-?[0-9]+$/ {
++			printf "%s°C", $3
++			exit
++		}'
++}
++
+ case "$DISTRIB_TARGET" in
+ ipq40xx/*|ipq806x/*)
+ 	wifi_temp="$(awk '{printf("%.1f°C ", $0 / 1000)}' "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input 2>"/dev/null" | awk '$1=$1')"
++	;;
++mediatek/filogic)
++	# Radio interfaces from the bundled MT7981 l1profile.dat.
++	temp_2g="$(mtwifi_temp ra0)"
++	temp_5g="$(mtwifi_temp rax0)"
++	[ -z "$temp_2g" ] || wifi_temp="2.4 GHz $temp_2g"
++	[ -z "$temp_5g" ] || wifi_temp="${wifi_temp:+$wifi_temp / }5 GHz $temp_5g"
+ 	;;
+ mediatek/mt7622)
+ 	wifi_temp="$(awk '{printf("%.1f°C ", $0 / 1000)}' "$IEEE_PATH"/wl*/hwmon*/temp1_input 2>"/dev/null" | awk '$1=$1')"

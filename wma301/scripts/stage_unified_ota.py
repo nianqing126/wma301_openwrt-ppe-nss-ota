@@ -17,7 +17,7 @@ COMMON = {
     "files/www/luci-static/resources/view/system/flash.js":
         "www/luci-static/resources/view/system/flash.js",
 }
-MX_SERVICE = {
+SHARED_SERVICE = {
     "mx4200v1/files/etc/config/ppe-update": "etc/config/ppe-update",
     "mx4200v1/files/etc/init.d/ppe-update": "etc/init.d/ppe-update",
     "mx4200v1/files/etc/uci-defaults/zz-ppe-update":
@@ -31,17 +31,20 @@ WMA_ONLY = {
 }
 
 
+WMA_DEVICES = ("wma301", "wma301v21", "wma301mtk")
+
+
 def stage(overlay: Path, tag: str, build: int, device: str = "wma301") -> None:
-    if device not in ("wma301", "wma301v21"):
+    if device not in WMA_DEVICES:
         raise ValueError("unknown WMA301 revision")
-    prefix = "imm-wma301-SNAPSHOT-r" if device == "wma301" else "imm-wma301v21-SNAPSHOT-r"
+    prefix = f"imm-{device}-SNAPSHOT-r"
     if not overlay.is_dir() or not tag.startswith(prefix) or build < 1:
         raise ValueError("invalid WMA301 overlay/version")
     existing_upgrade = overlay / "lib/upgrade/platform.sh"
     if not existing_upgrade.is_file():
         raise ValueError("missing original WMA301 NAND/UBI sysupgrade integration")
     before = existing_upgrade.read_bytes()
-    for group, origin in ((COMMON, ROOT), (MX_SERVICE, ROOT), (WMA_ONLY, WMA)):
+    for group, origin in ((COMMON, ROOT), (SHARED_SERVICE, ROOT), (WMA_ONLY, WMA)):
         for source, dest in group.items():
             src = origin / source
             target = overlay / dest
@@ -49,6 +52,7 @@ def stage(overlay: Path, tag: str, build: int, device: str = "wma301") -> None:
                 raise ValueError(f"missing or colliding staged OTA file: {source} -> {dest}")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, target)
+    (overlay / "etc/init.d/ppe-update").chmod(0o755)
 
     # Use the shared LuCI panel unchanged, including the optional scheduled
     # update settings. Device-specific NAND checks remain in the backend.
@@ -64,7 +68,7 @@ def stage(overlay: Path, tag: str, build: int, device: str = "wma301") -> None:
     required = (
         "ppe-update-wma301-preflight",
         "WMA301 OTA layout mismatch",
-        "imm-wma301-" if device == "wma301" else "imm-wma301v21-",
+        prefix.removesuffix("SNAPSHOT-r"),
         "tplink,wma301-v2",
     )
     if not all(piece in source for piece in required):
@@ -91,7 +95,7 @@ def main() -> None:
     parser.add_argument("--overlay", type=Path, required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--build", type=int, required=True)
-    parser.add_argument("--device", choices=("wma301", "wma301v21"), default="wma301")
+    parser.add_argument("--device", choices=WMA_DEVICES, default="wma301")
     args = parser.parse_args()
     stage(args.overlay, args.tag, args.build, args.device)
 

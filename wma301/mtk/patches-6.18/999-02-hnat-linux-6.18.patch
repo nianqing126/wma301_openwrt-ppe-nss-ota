@@ -1,0 +1,216 @@
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+index 7aeac99..823090b 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.c
+@@ -1603,8 +1603,7 @@ static void hnat_release_netdev(void)
+ 	if (hnat_priv->g_wandev)
+ 		dev_put(hnat_priv->g_wandev);
+ 
+-	if (g_rx_ppdev)
+-		dev_put(g_rx_ppdev);
++	hnat_release_rx_ppdev();
+ }
+ 
+ static struct notifier_block nf_hnat_netdevice_nb __read_mostly = {
+@@ -2039,9 +2038,9 @@ static void hnat_remove(struct platform_device *pdev)
+ 
+ 	hnat_deinit_debugfs(hnat_priv);
+ 	hnat_release_netdev();
+-	del_timer_sync(&hnat_priv->hnat_sma_build_entry_timer);
++	timer_delete_sync(&hnat_priv->hnat_sma_build_entry_timer);
+ 	if (hnat_priv->data->version == MTK_HNAT_V1_3)
+-		del_timer_sync(&hnat_priv->hnat_reset_timestamp_timer);
++		timer_delete_sync(&hnat_priv->hnat_reset_timestamp_timer);
+ 
+ 	if (IS_HQOS_MODE && IS_GMAC1_MODE)
+ 		dev_remove_pack(&mtk_pack_type);
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
+index f33c7dc..4439ce0 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat.h
+@@ -1484,7 +1484,8 @@ enum FoeIpAct {
+ extern const struct of_device_id of_hnat_match[];
+ extern struct mtk_hnat *hnat_priv;
+ 
+-extern struct net_device *g_rx_ppdev;
++extern struct net_device __rcu *g_rx_ppdev;
++void hnat_release_rx_ppdev(void);
+ 
+ int hnat_dsa_fill_stag(const struct net_device *netdev,
+ 		       struct foe_entry *entry,
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_debugfs.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_debugfs.c
+index 682f948..6c491e7 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_debugfs.c
+@@ -27,7 +27,6 @@
+ #include "hnat_api.h"
+ #include "nf_hnat_mtk.h"
+ #include "../mtk_eth_soc.h"
+-#include "../mtk_eth_dbg.h"
+ 
+ int dbg_entry_state = BIND;
+ typedef int (*debugfs_write_func)(int par1);
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_mcast.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_mcast.c
+index e649ba7..e3ff81c 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_mcast.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_mcast.c
+@@ -1184,7 +1184,7 @@ static struct socket *hnat_mcast_netlink_open(struct net *net)
+ 	addr.nl_family = PF_NETLINK;
+ 	addr.nl_pid = 65536; /*fix me:how to get an unique id?*/
+ 	addr.nl_groups = RTMGRP_MDB;
+-	ret = sock->ops->bind(sock, (struct sockaddr *)&addr, sizeof(addr));
++	ret = kernel_bind(sock, (struct sockaddr_unsized *)&addr, sizeof(addr));
+ 	if (ret < 0)
+ 		goto out;
+ 
+@@ -1517,7 +1517,7 @@ int hnat_mcast_disable(void)
+ 		return -EINVAL;
+ 
+ 	if (hnat_priv->data->version == MTK_HNAT_V1_3)
+-		del_timer_sync(&hnat_priv->hnat_mcast_check_timer);
++		timer_delete_sync(&hnat_priv->hnat_mcast_check_timer);
+ 
+ 	/* Disable multicast table lookup */
+ 	for (i = 0; i < CFG_PPE_NUM; i++)
+diff --git a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+index 2481bfb..b90092b 100644
+--- a/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
++++ b/drivers/net/ethernet/mediatek/mtk_hnat/hnat_nf_hook.c
+@@ -26,13 +26,13 @@
+ #include <net/udp.h>
+ #include <net/netfilter/nf_conntrack.h>
+ #include <net/netfilter/nf_conntrack_acct.h>
++#include <net/netfilter/nf_conntrack_zones.h>
+ 
+ #include "nf_hnat_mtk.h"
+ #include "hnat_api.h"
+ #include "hnat.h"
+ 
+ #include "../mtk_eth_soc.h"
+-#include "../mtk_eth_reset.h"
+ 
+ #define do_ge2ext_fast(dev, skb)                                               \
+ 	((IS_LAN_GRP(dev) || IS_WAN(dev) || IS_PPD(dev) || IS_RX_PPD(dev)) && \
+@@ -446,6 +446,28 @@ static void gmac_ppe_fwd_enable(struct net_device *dev)
+ 		set_gmac_ppe_fwd(NR_GMAC3_PORT, 1);
+ }
+ 
++void hnat_release_rx_ppdev(void)
++{
++	struct net_device *dev = rcu_replace_pointer(g_rx_ppdev, NULL, true);
++
++	if (dev) {
++		synchronize_net();
++		dev_put(dev);
++	}
++}
++
++static bool hnat_rx_ppd_ready(void)
++{
++	struct net_device *dev;
++	bool ready;
++
++	rcu_read_lock();
++	dev = rcu_dereference(g_rx_ppdev);
++	ready = dev && (READ_ONCE(dev->flags) & IFF_UP);
++	rcu_read_unlock();
++	return ready;
++}
++
+ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+ 			    void *ptr)
+ {
+@@ -455,7 +477,8 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+ 
+ 	switch (event) {
+ 	case NETDEV_UP:
+-		gmac_ppe_fwd_enable(dev);
++		if (READ_ONCE(hook_toggle))
++			gmac_ppe_fwd_enable(dev);
+ 
+ 		extif_set_dev(dev);
+ 
+@@ -498,10 +521,8 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+ 			dev_put(dev);
+ 		}
+ 
+-		if (g_rx_ppdev == dev) {
+-			WRITE_ONCE(g_rx_ppdev, NULL);
+-			dev_put(dev);
+-		}
++		if (rcu_access_pointer(g_rx_ppdev) == dev)
++			hnat_release_rx_ppdev();
+ 
+ 		break;
+ 	case NETDEV_REGISTER:
+@@ -509,8 +530,9 @@ int nf_hnat_netdevice_event(struct notifier_block *unused, unsigned long event,
+ 			hnat_priv->g_ppdev = dev_get_by_name(&init_net, hnat_priv->ppd);
+ 		if (IS_WAN(dev) && !hnat_priv->g_wandev)
+ 			hnat_priv->g_wandev = dev_get_by_name(&init_net, hnat_priv->wan);
+-		if (IS_RX_PPD(dev) && !g_rx_ppdev)
+-			g_rx_ppdev = dev_get_by_name(&init_net, hnat_priv->rx_ppd);
++		if (IS_RX_PPD(dev) && !rcu_access_pointer(g_rx_ppdev))
++			rcu_assign_pointer(g_rx_ppdev,
++					   dev_get_by_name(&init_net, hnat_priv->rx_ppd));
+ 		break;
+ 	case MTK_FE_RESET_NAT_DONE:
+ 		pr_info("[%s] HNAT driver starts to do warm init !\n", __func__);
+@@ -1353,7 +1375,7 @@ mtk_hnat_ipv6_nf_pre_routing(void *priv, struct sk_buff *skb,
+ 		goto drop;
+ 
+ 	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
+-		if (unlikely(!(g_rx_ppdev && g_rx_ppdev->flags & IFF_UP))) {
++		if (unlikely(!hnat_rx_ppd_ready())) {
+ 			if (debug_level >= 7)
+ 				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
+ 			return NF_ACCEPT;
+@@ -1436,9 +1458,11 @@ drop:
+ 
+ bool is_dev_speed_under(const struct net_device *dev, u32 speed)
+ {
+-	int link_speed = mtk_dev_link_speed(hnat_priv->eth,
+-					   (struct net_device *)dev);
++	int link_speed;
+ 
++	if (!dev || !dev->phydev)
++		return false;
++	link_speed = READ_ONCE(dev->phydev->speed);
+ 	return link_speed > 0 && link_speed <= speed;
+ }
+ 
+@@ -1485,7 +1509,7 @@ mtk_hnat_ipv4_nf_pre_routing(void *priv, struct sk_buff *skb,
+ 		goto drop;
+ 
+ 	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
+-		if (unlikely(!(g_rx_ppdev && g_rx_ppdev->flags & IFF_UP))) {
++		if (unlikely(!hnat_rx_ppd_ready())) {
+ 			if (debug_level >= 7)
+ 				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
+ 			return NF_ACCEPT;
+@@ -1682,7 +1706,7 @@ mtk_hnat_br_nf_local_in(void *priv, struct sk_buff *skb,
+ 		goto drop;
+ 
+ 	if (unlikely(!IS_WHNAT(state->in) && IS_EXT(state->in))) {
+-		if (unlikely(!(g_rx_ppdev && g_rx_ppdev->flags & IFF_UP))) {
++		if (unlikely(!hnat_rx_ppd_ready())) {
+ 			if (debug_level >= 7)
+ 				pr_debug("%s:from %s, but g_rx_ppdev not ready!", __func__, state->in->name);
+ 			return NF_ACCEPT;
+@@ -3350,7 +3374,7 @@ hnat_entry_bind:
+ 		       0, sizeof(struct hnat_accounting));
+ 		ct = nf_ct_get(skb, &ctinfo);
+ 		if (ct)
+-			hnat_priv->acct[skb_hnat_ppe(skb)][skb_hnat_entry(skb)].zone = ct->zone;
++			hnat_priv->acct[skb_hnat_ppe(skb)][skb_hnat_entry(skb)].zone = *nf_ct_zone(ct);
+ 	}
+ 
+ 	return 0;
+@@ -3707,7 +3731,7 @@ int mtk_sw_nat_hook_tx(struct sk_buff *skb, int gmac_no)
+ 			0, sizeof(struct hnat_accounting));
+ 		ct = nf_ct_get(skb, &ctinfo);
+ 		if (ct)
+-			hnat_priv->acct[skb_hnat_ppe(skb)][skb_hnat_entry(skb)].zone = ct->zone;
++			hnat_priv->acct[skb_hnat_ppe(skb)][skb_hnat_entry(skb)].zone = *nf_ct_zone(ct);
+ 	}
+ 
+ #if defined(CONFIG_MEDIATEK_NETSYS_V3)

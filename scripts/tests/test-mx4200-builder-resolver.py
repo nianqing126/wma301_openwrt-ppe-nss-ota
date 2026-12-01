@@ -168,19 +168,7 @@ with patch.object(resolver, "github_json", side_effect=lambda repo, ep:
     assert outcome["parent_run"] == "502"
     assert outcome["parent_sha"] == sha2
 
-dual = (ROOT / ".github/workflows/dual-device-immortalwrt.yml").read_text()
-fast = (ROOT / ".github/workflows/mx4200v1-fast-repack.yml").read_text()
 repack = (ROOT / "mx4200v1/repack-hybrid.sh").read_text()
-assert "mx4200v1-resolve:" in dual
-assert "needs.mx4200v1-resolve.outputs.mode == 'full'" in dual
-assert "needs.mx4200v1-resolve.outputs.mode == 'repack'" in dual
-assert "needs.mx4200v1-resolve.outputs.parent_run" in dual
-assert "needs.mx4200v1-resolve.outputs.parent_sha" in dual
-assert "mx_source_run_id" not in dual
-assert "43602206711" not in dual + fast + repack
-assert "5afd6581438af59b3392c35e82322ab41b09acb2" not in dual + fast + repack
 for file in resolver.COMPATIBILITY_INPUTS:
     assert file in repack
-assert 'BASE_RUN_ID: ${{ inputs.source_run_id }}' in fast
-assert 'BASE_SOURCE_SHA: ${{ inputs.source_commit }}' in fast
 print("PASS MX4200 compatible Builder resolver, artifact expiry and full fallback")

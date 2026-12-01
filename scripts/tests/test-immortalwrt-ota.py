@@ -56,6 +56,41 @@ with tempfile.TemporaryDirectory() as d:
     assert (overlay / "www/luci-static/resources/view" /
             (action["path"] + ".js")).read_bytes() == flash.read_bytes()
 
+
+    # A matching newer release can be on the next GitHub page.
+    assets = [{"name": name} for name in ("ota.json", mod.IMAGE, mod.MANIFEST)]
+    older = {"tag_name": tag, "draft": False, "prerelease": False,
+             "published_at": "2026-11-16T00:00:00Z", "assets": assets}
+    newer = {**older, "tag_name": "imm-re-ss-01-SNAPSHOT-r43172-202611172000",
+             "published_at": "2026-11-17T12:00:00Z"}
+    preview = {**newer, "tag_name": "imm-re-ss-01-SNAPSHOT-r43172-202611182000",
+               "published_at": "2026-11-18T12:00:00Z", "prerelease": True}
+    closed = {**preview, "tag_name": "imm-wma301mtk-SNAPSHOT-r43172-202611182000",
+              "prerelease": False}
+    (root / "page1").write_text(json.dumps([closed] * 99 + [older]))
+    (root / "page2").write_text(json.dumps([newer, preview]))
+    index_probe = """
+        . "$PPE_UPDATE_SCRIPT"
+        OTA_TAG=imm-re-ss-01-current
+        OTA_BUILD=71
+        OTA_CHANNEL=$RELEASE_CHANNEL
+        BOARD=$EXPECTED_BOARD
+        GROUP=$EXPECTED_GROUP
+        fetch() {
+            case "$1" in
+                *'per_page=100&page=2') cp "$PAGES/page2" "$2" ;;
+                *'per_page=100') cp "$PAGES/page1" "$2" ;;
+                */ota.json) printf '%s\n' "$1"; exit 0 ;;
+                *) exit 3 ;;
+            esac
+        }
+        index
+    """
+    env = dict(os.environ, PPE_UPDATE_LIB="1", PPE_UPDATE_SCRIPT=str(path),
+               PPE_WORK=str(root / "index"), PAGES=str(root))
+    output = subprocess.check_output(["sh", "-c", index_probe], env=env, text=True)
+    assert output.strip().endswith(f"/{newer['tag_name']}/ota.json")
+
     image = root / mod.IMAGE
     manifest = root / mod.MANIFEST
     with image.open("wb") as fd:

@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Fail early if the vendor application profile loses its safeguards."""
+from pathlib import Path
+import subprocess
+import json
+
+from mtk_packages import selected_packages
+
+HERE = Path(__file__).resolve().parents[1] / "mtk"
+OVERRIDES = HERE / "application-overrides"
+selected = set(selected_packages())
+assert {"luci-app-turboacc-mtk", "mtk-smp",
+        "luci-i18n-turboacc-mtk-zh-cn",
+        "-irqbalance", "-luci-app-irqbalance", "-luci-i18n-irqbalance-zh-cn",
+        "-luci-app-sqm", "-sqm-scripts", "-luci-i18n-sqm-zh-cn"} <= selected
+assert not {"irqbalance", "luci-app-irqbalance", "luci-i18n-irqbalance-zh-cn",
+            "luci-app-sqm", "sqm-scripts", "luci-app-eqos-mtk",
+            "luci-i18n-eqos-mtk-zh-cn", "tc-full", "mtkhqos_util"} & selected
+assert not (OVERRIDES / "luci-app-eqos-mtk").exists()
+
+turbo = OVERRIDES / "luci-app-turboacc-mtk"
+smp = OVERRIDES / "mtk-smp"
+turbo_init = turbo / "root/etc/init.d/turboacc"
+turbo_js = turbo / "htdocs/luci-static/resources/view/turboacc.js"
+smp_sh = smp / "files/smp.sh"
+smp_init = smp / "files/mtk_smp.init"
+for script in (turbo_init, smp_init, smp_sh,
+               HERE / "files/etc/uci-defaults/99-wma301-mtk-apps"):
+    subprocess.run(["sh", "-n", script], check=True)
+turbo_init_text = turbo_init.read_text()
+assert 'config_get "fastpath_mh_update_nfct" "config" "fastpath_mh_update_nfct" "1"' in turbo_init_text
+assert "wma301-eqos.active" not in turbo_init_text
+turbo_js_text = turbo_js.read_text()
+assert "hnatStatus.contents" in turbo_js_text
+nfct_idx = turbo_js_text.index("fastpath_mh_update_nfct")
+assert "o.default = o.enabled;" in turbo_js_text[nfct_idx:nfct_idx + 220]
+acl = json.loads((turbo / "root/usr/share/rpcd/acl.d/luci-app-turboacc.json").read_text())
+assert acl["luci-app-turboacc"]["read"]["ubus"]["luci.wma301-hnat"] == ["status"]
+assert not (HERE / "files/usr/share/luci/menu.d/luci-app-wma301-hnat.json").exists()
+smp_sh_text = smp_sh.read_text()
+for marker in ("229 230", "237 243 245", "smp_affinity", "smp_affinity_list", "--check"):
+    assert marker in smp_sh_text
+smp_init_text = smp_init.read_text()
+assert "/sbin/smp.sh" in smp_init_text
+assert 'procd_add_reload_trigger "wireless"' in smp_init_text
+print("PASS: vendor app selection, telemetry integration and safeguards")

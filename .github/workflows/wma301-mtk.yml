@@ -1,0 +1,98 @@
+name: WMA301 | Vendor ImageBuilder + OTA
+
+on:
+  workflow_dispatch:
+    inputs:
+      builder_tag:
+        description: Verified wma301mtk-builder-* release tag
+        type: string
+        required: true
+      release_mode:
+        description: 'none = Actions artifact, stable = publish firmware Release'
+        type: choice
+        options: [none, stable]
+        default: none
+      confirm_hardware_tested:
+        description: Confirm vendor Wi-Fi, NAND/UBI and recovery on physical hardware
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/wma301-mtk*.yml'
+      - 'wma301/mtk/**'
+      - 'wma301/scripts/**'
+      - 'scripts/immortalwrt_ota.py'
+      - 'scripts/ota_version.py'
+      - 'files/usr/sbin/ppe-update'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wma301mtk-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash -n wma301/scripts/configure_mtk.sh wma301/scripts/stage_mtk.sh
+          python3 -m py_compile wma301/scripts/mtk_builder.py wma301/scripts/verify_mtk.py
+          python3 scripts/tests/test-ota-devices.py
+          python3 wma301/scripts/test_unified_ota.py
+          python3 wma301/scripts/test_mtk_builder.py
+
+  repack:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILDER_TAG: ${{ inputs.builder_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ImageBuilder runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential gawk gettext rsync zstd file
+      - name: Download vendor Builder and repackage firmware
+        run: |
+          set -euo pipefail
+          [[ "$BUILDER_TAG" =~ ^wma301mtk-builder-[0-9a-f]{24}$ ]]
+          gh release view "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft \
+            | jq -e '.isDraft | not'
+          gh release download "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" --dir vendor-builder \
+            --pattern wma301mtk-imagebuilder.tar.zst --pattern builder.json \
+            --pattern tempinfo-base --pattern sha256sums --pattern wma301mtk-builder-packages.manifest
+          (cd vendor-builder && sha256sum -c sha256sums)
+          python3 wma301/scripts/mtk_builder.py repack --builder vendor-builder \
+            --tag "$BUILDER_TAG" --epoch "$(date -u +%s)" --output vendor-firmware
+          (cd vendor-firmware && sha256sum -c sha256sums)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WMA301_VENDOR_VERIFIED_OTA
+          path: vendor-firmware/
+          if-no-files-found: error
+      - name: Publish verified vendor firmware on explicit request
+        if: github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota' && inputs.release_mode == 'stable'
+        env:
+          HARDWARE_CONFIRMED: ${{ inputs.confirm_hardware_tested }}
+        run: |
+          set -euo pipefail
+          [[ "$HARDWARE_CONFIRMED" == true ]] || {
+            echo "::error::WMA301 OTA requires confirmed hardware validation"
+            exit 1
+          }
+          cd vendor-firmware
+          sha256sum -c sha256sums
+          jq -e --arg builder "$BUILDER_TAG" '.builder_tag == $builder' ota.json >/dev/null
+          tag=$(jq -er '.tag | select(test("^imm-wma301mtk-SNAPSHOT-r[0-9]+-[0-9]{12}$"))' ota.json)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest=false --title "$(python3 "$GITHUB_WORKSPACE/scripts/release_title.py" "$tag")" \
+            --notes "MT7981 vendor Wi-Fi for the migrated WMA301 v2.x single-UBI layout. Builder: $BUILDER_TAG." \
+            *-mtk-squashfs-sysupgrade.itb *-mtk.manifest ota.json sha256sums manifest.json

@@ -25,6 +25,7 @@ wma = module.make_tag("wma301", epoch, "r42542-e695009c15")
 assert wma == "imm-wma301-SNAPSHOT-r42542-202611151925", wma
 wma21 = module.make_tag("wma301v21", epoch, "r42542-e695009c15")
 assert wma21 == "imm-wma301v21-SNAPSHOT-r42542-202611151925", wma21
+assert module.make_tag("wma301mtk", epoch, "r43519-73bc086a62") == "imm-wma301mtk-SNAPSHOT-r43519-202611151925"
 assert arthur.split("-")[-1] == mx.split("-")[-1] == wma.split("-")[-1]
 assert module.short_revision("r42542") == "r42542"
 
@@ -116,8 +117,10 @@ for args in [("none", epoch, "r42542"), ("arthur", 0, "r43172"),
 titles = {
     "imm-re-ss-01-SNAPSHOT-r42542-202611171942": "RE-SS-01 · Firmware · r42542 · 20261117-1942",
     "imm-wma301-SNAPSHOT-r42542-202611302019": "WMA301 v2.0 · (mt76) · Firmware · r42542 · 20261130-2019",
+    "imm-wma301mtk-SNAPSHOT-r43519-202612010253": "WMA301 v2.0 · (MTK) · Firmware · r43519 · 20261201-0253",
     "imm-builder-2fe3065a-ec9306fa-5796d271-g827215b29490-pcae13671-f3a7075a6-sd21482dd":
         "RE-SS-01 · ImageBuilder · 827215b2",
+    "wma301mtk-builder-1c9a2edf9adddb77a189f5b0": "WMA301 v2.0 · (MTK) · ImageBuilder · 1c9a2edf",
 }
 for tag, title in titles.items():
     output = subprocess.check_output(["python3", root / "scripts/release_title.py", tag], text=True)

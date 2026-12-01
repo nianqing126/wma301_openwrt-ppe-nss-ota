@@ -6,7 +6,6 @@ root = Path(__file__).resolve().parents[1]
 config = (root / "mx4200v1/source.config").read_text()
 port = (root / "mx4200v1/port-ppe-nss.sh").read_text()
 build = (root / "mx4200v1/build.sh").read_text()
-workflow = (root / ".github/workflows/mx4200v1.yml").read_text()
 packages = (root / "mx4200v1/packages.txt").read_text()
 
 for expected in (
@@ -47,9 +46,7 @@ for forbidden in (
 
 assert "squashfs-factory.bin" in build and "squashfs-sysupgrade.bin" in build
 assert "imagebuilder" in build and "sdk" in build.lower()
-assert "workflow_dispatch:" in workflow
-assert "push:" not in workflow and "schedule:" not in workflow
-assert 'uses: ./.github/workflows/mx4200v1-fast-repack.yml' in (root / ".github/workflows/dual-device-immortalwrt.yml").read_text()
+assert not list((root / ".github/workflows").glob("mx4200*.yml"))
 assert "luci-app-wol" in packages and "luci-proto-wireguard" in packages
 assert "kmod-fs-f2fs" not in packages
 assert all(p in packages.splitlines() for p in ("autocore", "luci-app-sing-box", "sing-box", "flock", "kmod-inet-diag", "kmod-tun"))

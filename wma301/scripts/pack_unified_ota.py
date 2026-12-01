@@ -25,6 +25,10 @@ BANNED = {
 }
 
 
+VENDOR_WIFI = {"kmod-mt_wifi", "kmod-conninfra", "kmod-warp", "kmod-mediatek_hnat",
+               "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg"}
+
+
 def require(ok: bool, why: str) -> None:
     if not ok:
         raise ValueError(why)
@@ -101,7 +105,7 @@ def pack(images: Path, dist: Path, overlay: Path, output: Path, tag: str,
                 "invalid ImageBuilder package manifest")
         names.add(fields[0])
     require(len(names) > 10, "incomplete ImageBuilder package manifest")
-    forbidden = {n for n in names if n in BANNED or n.startswith(
+    forbidden = {n for n in names if n in BANNED | VENDOR_WIFI or n.startswith(
         ("kmod-qca-nss", "luci-i18n-ppe-qos", "qca-nss"))}
     require(not forbidden, f"prohibited firmware packages: {sorted(forbidden)}")
     for needed in ("luci", "luci-app-wol", "luci-app-filemanager", "luci-theme-aurora", "autocore"):

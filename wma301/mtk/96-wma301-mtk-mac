@@ -1,0 +1,23 @@
+#!/bin/sh
+# Seed the two vendor radio profiles from the WMA301 factory MAC.
+. /lib/functions.sh
+. /lib/functions/system.sh
+
+case "$(board_name)" in
+    tplink,wma301-v2|tplink,wma301-v2-1) ;;
+    *) exit 0 ;;
+esac
+
+base="$(mtd_get_mac_binary factory_info 0x1c)"
+case "$base" in
+    ''|00:00:00:00:00:00|ff:ff:ff:ff:ff:ff) exit 1 ;;
+esac
+
+for band in 0 1; do
+    profile="/etc/wireless/mediatek/mt7981.dbdc.b${band}.dat"
+    [ -f "$profile" ] || exit 1
+    grep -q '^MacAddress=' "$profile" && continue
+    address="$(macaddr_add "$base" "$((band + 1))")"
+    [ -n "$address" ] || exit 1
+    printf '\nMacAddress=%s\n' "$address" >> "$profile" || exit 1
+done

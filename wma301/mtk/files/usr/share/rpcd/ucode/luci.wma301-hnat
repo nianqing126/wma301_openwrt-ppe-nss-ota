@@ -1,0 +1,65 @@
+#!/usr/bin/env ucode
+'use strict';
+
+import { access, glob, readfile } from 'fs';
+
+const hnat = '/sys/kernel/debug/hnat';
+const warp = '/proc/warp_ctrl';
+
+function tables(text) {
+	let rows = [];
+	let expected = null;
+	for (let line in split(text ?? '', '\n')) {
+		let header = match(line, /^PPE num=([0-9]+)$/);
+		if (header) {
+			expected = int(header[1]);
+			continue;
+		}
+		let m = match(line, /^PPE([0-9]+): entry num=([0-9]+), (BIND|Unbind|Invalid|FIN) state num=([0-9]+)$/);
+		if (!m)
+			continue;
+		let id = int(m[1]), size = int(m[2]), count = int(m[4]);
+		if (id != length(rows) || !size || count > size)
+			return null;
+		push(rows, { id, size, state: m[3], count });
+	}
+	return expected && length(rows) == expected ? rows : null;
+}
+
+function snapshot() {
+	let hook = trim(readfile(hnat + '/hook_toggle', 64) ?? '');
+	let wan = split(trim(readfile(hnat + '/hnat_wan_if', 128) ?? ''), '\n');
+	let bound = match(wan[1] ?? '', /^g_wandev=(.+)$/);
+	let wifi = readfile(hnat + '/whnat_interface', 4096);
+	let radios = null;
+	if (wifi != null) {
+		radios = [];
+		for (let line in split(wifi, '\n')) {
+			let m = match(line, /^[0-9]+:(.+)$/);
+			if (m)
+				push(radios, m[1]);
+		}
+	}
+
+	let engines = null;
+	if (access(warp, 'rx')) {
+		engines = [];
+		for (let path in (glob(warp + '/warp[0-9]*') ?? [])) {
+			let id = match(path, /\/warp([0-9]+)$/);
+			if (!id)
+				continue;
+			let flags = readfile(path + '/ctrl', 512) ?? '';
+			let tx = match(split(flags, '\n')[0], /^HW_TX_EN[ \t]*:[ \t]*(TRUE|FALSE)$/);
+			push(engines, { id: int(id[1]), hw_tx: tx ? tx[1] == 'TRUE' : null });
+		}
+	}
+	return {
+		hook: hook == 'enabled' ? true : hook == 'disabled' ? false : null,
+		ppe: tables(readfile(hnat + '/hnat_stats', 4096)),
+		wan: length(wan[0]) ? wan[0] : null,
+		wan_device: bound ? bound[1] : null,
+		wireless: radios, warp: engines
+	};
+}
+
+return { 'luci.wma301-hnat': { status: { call: snapshot } } };

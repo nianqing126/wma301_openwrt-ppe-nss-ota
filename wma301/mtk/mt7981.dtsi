@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+// WMA301 v2.x node overrides for the MediaTek MT7981 vendor drivers.
+#include <dt-bindings/reset/ti-syscon.h>
+
+/ {
+	soc {
+		hnat@15100000 {
+			compatible = "mediatek,mtk-hnat_v4";
+			reg = <0 0x15100000 0 0x80000>;
+			mtketh-soc = <&eth>;
+			mtketh-wan = "wan";
+			mtkdsa-wan-port = <3>;
+			mtketh-lan = "lan";
+			mtketh-max-gmac = <1>;
+			mtketh-ppe-num = <2>;
+			ext-devices-prefix = "wwan", "usb", "eth";
+		};
+
+		wdma@15104800 {
+			compatible = "mediatek,wed-wdma";
+			reg = <0 0x15104800 0 0x400>, <0 0x15104c00 0 0x400>;
+		};
+	};
+};
+
+&eth {
+	/delete-property/ mediatek,wed;
+	mediatek,vendor-hnat;
+};
+
+&ethsys {
+	compatible = "mediatek,mt7981-ethsys", "syscon", "simple-mfd";
+
+	ethsysrst: reset-controller {
+		compatible = "ti,syscon-reset";
+		#reset-cells = <1>;
+		ti,reset-bits = <0x34 4 0x34 4 0x34 4
+				(ASSERT_SET | DEASSERT_CLEAR | STATUS_SET)>;
+	};
+};
+
+&wed {
+	compatible = "mediatek,wed";
+	wed_num = <2>;
+	pci_slot_map = <0>, <1>;
+	reg = <0 0x15010000 0 0x1000>, <0 0x15011000 0 0x1000>;
+	interrupts = <GIC_SPI 205 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 206 IRQ_TYPE_LEVEL_HIGH>;
+	/delete-property/ memory-region;
+	/delete-property/ memory-region-names;
+	/delete-property/ mediatek,wo-ccif;
+	/delete-property/ mediatek,wo-ilm;
+	/delete-property/ mediatek,wo-dlm;
+	/delete-property/ mediatek,wo-cpuboot;
+};
+
+&wo_ccif0 {
+	compatible = "mediatek,ap2woccif";
+	reg = <0 0x151a5000 0 0x1000>, <0 0x151ad000 0 0x1000>;
+};
+
+&wo_dlm0 {
+	compatible = "mediatek,wocpu_dlm", "mediatek,mt7986-wo-dlm", "syscon";
+	reg = <0 0x151e8000 0 0x2000>, <0 0x151f8000 0 0x2000>;
+	resets = <&ethsysrst 0>;
+	reset-names = "wocpu_rst";
+};
+
+&wo_ilm0 {
+	compatible = "mediatek,wocpu0_ilm", "mediatek,mt7986-wo-ilm", "syscon";
+};
+
+&wo_cpuboot {
+	compatible = "mediatek,wocpu_boot", "mediatek,mt7986-wo-cpuboot", "syscon";
+};
+
+&wmcpu_emi {
+	compatible = "mediatek,wmcpu-reserved";
+};
+
+&wo_emi0 {
+	compatible = "mediatek,wocpu0_emi";
+	shared = <0>;
+};
+
+&wo_data {
+	compatible = "mediatek,wocpu_data";
+	shared = <1>;
+};
+
+&consys {
+	clocks = <&topckgen CLK_TOP_NETSYS_MCU_SEL>,
+		 <&topckgen CLK_TOP_AP2CNN_HOST_SEL>;
+	clock-names = "mcu", "ap2conn";
+};
+
+&wifi {
+	compatible = "mediatek,wbsys";
+	chip_id = <0x7981>;
+	mediatek,mtd-eeprom = <&wma301_art 0>;
+};
