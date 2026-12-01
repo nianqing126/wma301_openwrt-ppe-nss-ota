@@ -114,4 +114,16 @@ for args in [("none", epoch, "r42542"), ("arthur", 0, "r43172"),
     else:
         raise AssertionError(f"Invalid OTA tag args accepted: {args}")
 
-print("PASS official Snapshot provenance, tags, and Beijing calendar boundaries")
+titles = {
+    "imm-re-ss-01-SNAPSHOT-r42542-202611171942": "RE-SS-01 · Firmware · r42542 · 20261117-1942",
+    "imm-wma301-SNAPSHOT-r42542-202611302019": "WMA301 v2.0 · (mt76) · Firmware · r42542 · 20261130-2019",
+    "imm-wma301mtk-SNAPSHOT-r43519-202612010253": "WMA301 v2.0 · (MTK) · Firmware · r43519 · 20261201-0253",
+    "imm-builder-2fe3065a-ec9306fa-5796d271-g827215b29490-pcae13671-f3a7075a6-sd21482dd":
+        "RE-SS-01 · ImageBuilder · 827215b2",
+    "wma301mtk-builder-1c9a2edf9adddb77a189f5b0": "WMA301 v2.0 · (MTK) · ImageBuilder · 1c9a2edf",
+}
+for tag, title in titles.items():
+    output = subprocess.check_output(["python3", root / "scripts/release_title.py", tag], text=True)
+    assert output.strip() == title, output
+
+print("PASS official Snapshot provenance, tags, Beijing calendar boundaries and Release titles")

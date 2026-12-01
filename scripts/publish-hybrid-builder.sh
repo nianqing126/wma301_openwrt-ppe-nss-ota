@@ -37,7 +37,6 @@ if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   exit 0
 fi
 SNAPSHOT="$(jq -er '.official_snapshot.snapshot_version' "$META")"
-IDENTITY="$(jq -er '.hybrid.identity' "$META")"
 PARENT="$(jq -r '.hybrid.kernel_parent // empty' "$META")"
 if [[ -n "$PARENT" ]]; then
   KIND="userland refresh (kernel from $PARENT)"
@@ -47,10 +46,8 @@ fi
 [[ "$BRANCH" != main ]] && KIND="$KIND, branch $BRANCH"
 flags=(--latest=false)
 [[ "$PRERELEASE" == true ]] && flags+=(--prerelease)
-# The title carries the identity: the resolve job finds the newest hybrid
-# Builder by it.
 gh release create "$TAG" -R "$REPO" "${flags[@]}" \
-  --title "Hybrid ImageBuilder + SDK $SNAPSHOT (id:${IDENTITY:0:16})" \
+  --title "$(python3 "$ROOT/scripts/release_title.py" "$TAG")" \
   --notes "Hybrid Builder, $KIND. Kernel, kmods, base-files and PPE/LuCI packages are compiled from ImmortalWrt master + PPE/NSS; every other APK is mirrored from the official ImmortalWrt snapshot $SNAPSHOT (signed index, per-package signature and SHA256). See snapshot-lock.json, local-plan.json and official-apks.json. Unpromoted prereleases are eligible for firmware preview only if explicitly approved; stable OTA continues to require hardware validation." \
   "$IB_ARCHIVE" "$DIR/base-overlay.tar.gz" "$DIR/imagebuilder-packages.txt" \
   "$META" "$SDK_ARCHIVE" "$SDK_META" "$DIR/sdk-feeds.lock.json" \

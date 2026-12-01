@@ -1,7 +1,6 @@
-name: Firmware preview - sing-box 1.15.0-alpha.13 (Arthur)
+name: Firmware test - RE-SS-01 with sing-box 1.15.0-alpha.13
 
-# Build experimental firmware from ABI-matched existing ImageBuilders. New
-# releases are prerelease-only with preview-* tags, invisible to stable OTA.
+# Build experimental firmware from an ABI-matched ImageBuilder and upload the Actions artifact.
 on:
   push:
     branches: [feat/sing-box-v1.15.0-alpha.13]
@@ -40,7 +39,7 @@ jobs:
           jq -e '.version == "1.15.0-alpha.13" and .architecture == "aarch64"' "$RUNNER_TEMP/core-check/sing-box-core.json" >/dev/null
 
   arthur:
-    name: Arthur - rebuild read-only SquashFS from released Builder
+    name: RE-SS-01 - rebuild read-only SquashFS from released Builder
     needs: preflight
     uses: ./.github/workflows/firmware-immortalwrt.yml
     with:
@@ -50,20 +49,3 @@ jobs:
       publish_release: false
       publish_policy: "no"
     secrets: inherit
-
-  release-arthur:
-    name: Release Arthur experimental firmware (not stable OTA)
-    needs: [preflight, arthur]
-    if: needs.arthur.result == 'success'
-    runs-on: ubuntu-24.04
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: immortalwrt-repacked-firmware
-          path: ${{ runner.temp }}/alpha-arthur
-      - name: SHA256 and OTA board verification; create prerelease
-        run: |
-          bash scripts/publish-sing-box-preview.sh arthur "$RUNNER_TEMP/alpha-arthur"

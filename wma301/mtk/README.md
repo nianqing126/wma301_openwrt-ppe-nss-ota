@@ -18,11 +18,9 @@
 
 ## Actions 与 OTA
 
-主分支的全量构建成功后会自动发布 Builder 和固件预览。补发指定构建时，可运行 [Publish verified vendor build](../../.github/workflows/wma301-mtk-publish.yml) 并填写 Builder run ID，直接发布其中的 Builder 和固件预览。对同一个预览完成真机测试后，使用相同 run ID 选择 stable，即可把同一份固件升为正式 OTA。
-
-1. 运行 [Build vendor ImageBuilder](../../.github/workflows/wma301-mtk-builder.yml)。它编译内核、DTB 和 APK，生成单板型 standalone ImageBuilder、源码直编固件及分阶段 RAM 镜像。在 `main` 手动选择 `publish_builder` 可发布 `wma301mtk-builder-*` 预发布版。
-2. 运行 [Vendor ImageBuilder + OTA](../../.github/workflows/wma301-mtk.yml)，输入该 Builder tag。打包复用同一套内核、DTB 和 APK，验证后上传 `WMA301_VENDOR_VERIFIED_OTA`。
-3. 真机验证后，在 `main` 手动选择 `release_mode=stable` 并确认硬件测试。预览版只供手动下载。
+1. 运行 [Build vendor ImageBuilder](../../.github/workflows/wma301-mtk-builder.yml)。它编译内核、DTB 和 APK，把单板型 ImageBuilder、固件和分阶段 RAM 镜像上传到 Actions。在主分支可手动选择 publish_builder 发布 ImageBuilder。
+2. 对 Actions 中的固件完成真机验证后，运行 [Publish verified MTK firmware](../../.github/workflows/wma301-mtk-publish.yml)，填写原 Builder run ID 并确认测试。发布直接使用原产物。
+3. 只调整软件包时，运行 [Vendor ImageBuilder + OTA](../../.github/workflows/wma301-mtk.yml)，输入 Builder tag 复用同一套内核、DTB 和 APK。默认输出 Actions 测试产物。
 
 OTA 使用 `wma301mtk-immortal-filogic` 通道，匹配 `imm-wma301mtk-SNAPSHOT-*`。旧闭源固件需手动安装一次 `*-mtk-squashfs-sysupgrade.itb` 才能切换到该通道。在仍使用开源 OTA 身份的旧闭源固件上，通过 LuCI 原生上传入口迁移。两套固件的无线配置格式不同，跨版本类型手动切换时需重配无线。
 

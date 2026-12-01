@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       builder_tag:
-        description: Verified wma301mtk-builder-* prerelease tag
+        description: Verified wma301mtk-builder-* release tag
         type: string
         required: true
       release_mode:
-        description: 'none = artifact, prerelease = preview, stable = OTA'
+        description: 'none = Actions artifact, stable = publish firmware Release'
         type: choice
-        options: [none, prerelease, stable]
+        options: [none, stable]
         default: none
       confirm_hardware_tested:
         description: Confirm vendor Wi-Fi, NAND/UBI and recovery on physical hardware
@@ -64,8 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$BUILDER_TAG" =~ ^wma301mtk-builder-[0-9a-f]{24}$ ]]
-          gh release view "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
-            | jq -e '.isPrerelease and (.isDraft | not)'
+          gh release view "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft \
+            | jq -e '.isDraft | not'
           gh release download "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" --dir vendor-builder \
             --pattern wma301mtk-imagebuilder.tar.zst --pattern builder.json \
             --pattern tempinfo-base --pattern sha256sums --pattern wma301mtk-builder-packages.manifest
@@ -79,28 +79,20 @@ jobs:
           path: vendor-firmware/
           if-no-files-found: error
       - name: Publish verified vendor firmware on explicit request
-        if: github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota' && inputs.release_mode != 'none'
+        if: github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota' && inputs.release_mode == 'stable'
         env:
-          MODE: ${{ inputs.release_mode }}
           HARDWARE_CONFIRMED: ${{ inputs.confirm_hardware_tested }}
         run: |
           set -euo pipefail
-          case "$MODE" in
-            prerelease) flags=(--prerelease) ;;
-            stable)
-              [[ "$HARDWARE_CONFIRMED" == true ]] || {
-                echo "::error::Stable vendor OTA requires confirmed physical testing"
-                exit 1
-              }
-              flags=()
-              ;;
-            *) exit 1 ;;
-          esac
+          [[ "$HARDWARE_CONFIRMED" == true ]] || {
+            echo "::error::WMA301 OTA requires confirmed hardware validation"
+            exit 1
+          }
           cd vendor-firmware
           sha256sum -c sha256sums
           jq -e --arg builder "$BUILDER_TAG" '.builder_tag == $builder' ota.json >/dev/null
           tag=$(jq -er '.tag | select(test("^imm-wma301mtk-SNAPSHOT-r[0-9]+-[0-9]{12}$"))' ota.json)
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            "${flags[@]}" --latest=false --title "WMA301 vendor Wi-Fi ($tag)" \
+            --latest=false --title "$(python3 "$GITHUB_WORKSPACE/scripts/release_title.py" "$tag")" \
             --notes "MT7981 vendor Wi-Fi for the migrated WMA301 v2.x single-UBI layout. Builder: $BUILDER_TAG." \
             *-mtk-squashfs-sysupgrade.itb *-mtk.manifest ota.json sha256sums manifest.json

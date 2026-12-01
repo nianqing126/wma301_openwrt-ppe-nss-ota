@@ -1,24 +1,16 @@
-name: WMA301 | Publish verified vendor build
+name: WMA301 | Publish verified MTK firmware
 
 on:
-  workflow_run:
-    workflows: ['WMA301 | Build vendor ImageBuilder (Linux 6.18)']
-    branches: [main]
-    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful vendor Builder Actions run ID
+        description: Successful MTK ImageBuilder Actions run ID
         type: string
         required: true
-      release_mode:
-        description: Publish a preview or promote the tested preview to stable OTA
-        type: choice
-        options: [prerelease, stable]
-        default: prerelease
       confirm_hardware_tested:
         description: Confirm this exact FIT passed hardware testing
         type: boolean
+        required: true
         default: false
 
 permissions:
@@ -31,26 +23,23 @@ concurrency:
 
 jobs:
   publish:
-    if: >-
-      github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check source run and hardware approval
+      - name: Check source run and hardware validation
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
-          MODE: ${{ inputs.release_mode || 'prerelease' }}
+          RUN_ID: ${{ inputs.run_id }}
           HARDWARE_CONFIRMED: ${{ inputs.confirm_hardware_tested }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
-          if [[ "$MODE" == stable && "$HARDWARE_CONFIRMED" != true ]]; then
+          [[ "$HARDWARE_CONFIRMED" == true ]] || {
             echo "::error::Confirm hardware testing of this exact firmware before OTA"
             exit 1
-          fi
+          }
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
           head=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
             select(.conclusion == "success" and .head_repository.full_name == $repo and
@@ -60,18 +49,17 @@ jobs:
           [[ "$head" =~ ^[0-9a-f]{40}$ ]]
           relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$head" --jq .status)
           [[ "$relation" == identical || "$relation" == behind ]]
-          printf 'head=%s\nrun_id=%s\n' "$head" "$RUN_ID" >> "$GITHUB_OUTPUT"
+          printf 'head=%s\n' "$head" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: WMA301-MT7981-vendor-builder
           path: vendor-build
-          run-id: ${{ steps.source.outputs.run_id }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - name: Verify and publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ steps.source.outputs.head }}
-          MODE: ${{ inputs.release_mode || 'prerelease' }}
         run: |
           set -euo pipefail
           tags=$(python3 wma301/scripts/verify_mtk_release.py vendor-build "$SOURCE_SHA")
@@ -80,31 +68,27 @@ jobs:
 
           verify_published() {
             local staging
-            gh release view "$2" --json isDraft,isPrerelease \
-              --jq '(.isDraft == false) and (.isPrerelease == true)' | grep -Fx true
+            gh release view "$2" --json isDraft --jq '(.isDraft == false)' | grep -Fx true
             staging=$(mktemp -d)
             gh release download "$2" --dir "$staging"
             diff -qr "vendor-build/$1" "$staging"
           }
 
-          if [[ "$MODE" == stable ]]; then
-            verify_published repack-smoke "$firmware"
-            gh release edit "$firmware" --prerelease=false --latest=false
+          if gh release view "$builder" >/dev/null 2>&1; then
+            verify_published builder "$builder"
           else
-            if gh release view "$builder" >/dev/null 2>&1; then
-              verify_published builder "$builder"
-            else
-              gh release create "$builder" vendor-build/builder/* --target "$SOURCE_SHA" \
-                --prerelease --latest=false --title "WMA301 vendor ImageBuilder ($builder)" \
-                --notes "Standalone Builder with matching kernel and local APKs."
-            fi
-            if gh release view "$firmware" >/dev/null 2>&1; then
-              verify_published repack-smoke "$firmware"
-            else
-              gh release create "$firmware" vendor-build/repack-smoke/* --target "$SOURCE_SHA" \
-                --prerelease --latest=false --title "WMA301 vendor Wi-Fi ($firmware)" \
-                --notes "Verified CI preview for WMA301 v2.x single-UBI. Builder: $builder."
-            fi
+            gh release create "$builder" vendor-build/builder/* --target "$SOURCE_SHA" \
+              --latest=false --title "$(python3 scripts/release_title.py "$builder")" \
+              --notes "Standalone ImageBuilder with matching kernel and APKs."
+          fi
+          title=$(python3 scripts/release_title.py "$firmware")
+          if gh release view "$firmware" >/dev/null 2>&1; then
+            verify_published repack-smoke "$firmware"
+            gh release edit "$firmware" --title "$title" --prerelease=false --latest=false
+          else
+            gh release create "$firmware" vendor-build/repack-smoke/* --target "$SOURCE_SHA" \
+              --latest=false --title "$title" \
+              --notes "Firmware for WMA301 v2.x with the MTK driver and single-UBI layout. Builder: $builder."
           fi
           printf '[Firmware Release](https://github.com/%s/releases/tag/%s)\n' \
             "$GITHUB_REPOSITORY" "$firmware" >> "$GITHUB_STEP_SUMMARY"

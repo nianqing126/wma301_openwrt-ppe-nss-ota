@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       release_mode:
-        description: "none = verified artifact; prerelease = preview; stable = approved OTA"
+        description: "none = Actions artifact; stable = publish firmware Release"
         type: choice
-        options: [none, prerelease, stable]
+        options: [none, stable]
         default: none
       confirm_hardware_tested:
         description: "Confirm physical WMA301 NAND/UBI and recovery tests for stable OTA"
@@ -323,24 +323,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish to main repository OTA on explicit manual request only
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_mode != 'none'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_mode == 'stable'
         env:
-          RELEASE_MODE: ${{ inputs.release_mode }}
           HARDWARE_CONFIRMED: ${{ inputs.confirm_hardware_tested }}
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = pzcn/openwrt-ppe-nss-ota
-          case "$RELEASE_MODE" in
-            prerelease) flags=(--prerelease --latest=false) ;;
-            stable)
-              [[ "$HARDWARE_CONFIRMED" == true ]] || {
-                echo "::error::Stable WMA301 OTA requires explicit hardware validation confirmation"
-                exit 1
-              }
-              flags=(--latest=false)
-              ;;
-            *) echo "::error::Invalid release mode"; exit 1 ;;
-          esac
+          [[ "$HARDWARE_CONFIRMED" == true ]] || {
+            echo "::error::WMA301 OTA requires confirmed hardware validation"
+            exit 1
+          }
           if gh release view "$WMA_OTA_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Immutable WMA301 OTA Release already exists: $WMA_OTA_TAG"
             exit 1
@@ -348,8 +340,8 @@ jobs:
           cd out-wma301-ota
           sha256sum -c sha256sums
           gh release create "$WMA_OTA_TAG" -R "$GITHUB_REPOSITORY" \
-            "${flags[@]}" --target "$GITHUB_SHA" \
-            --title "WMA301 v2.0/v2.1 ImmortalWrt 6.18 ($WMA_OTA_TAG)" \
+            --latest=false --target "$GITHUB_SHA" \
+            --title "$(python3 "$GITHUB_WORKSPACE/scripts/release_title.py" "$WMA_OTA_TAG")" \
             --notes "WMA301 v2.0/v2.1 universal FIT, one shared kernel, DTB and OTA. Dual red/green status LEDs support both wiring revisions. Same migrated single-UBI layout; not for OEM A/B." \
             immortalwrt-mediatek-filogic-tplink_wma301-v2-squashfs-sysupgrade.itb \
             immortalwrt-mediatek-filogic-tplink_wma301-v2.manifest \
@@ -510,7 +502,7 @@ jobs:
           cd "$RUNNER_TEMP/wma301-approved/out-wma301-ota"
           gh release create "$WMA301_TAG" --repo "$GITHUB_REPOSITORY" \
             --target "$SOURCE_COMMIT" --latest=false \
-            --title "WMA301 v2.0 / v2.1 | ImmortalWrt 6.18 ($WMA301_TAG)" \
+            --title "$(python3 "$GITHUB_WORKSPACE/scripts/release_title.py" "$WMA301_TAG")" \
             --notes-file "$RUNNER_TEMP/wma301-release-notes.md" \
             immortalwrt-mediatek-filogic-tplink_wma301-v2-squashfs-sysupgrade.itb \
             immortalwrt-mediatek-filogic-tplink_wma301-v2.manifest \

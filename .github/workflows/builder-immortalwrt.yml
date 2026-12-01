@@ -117,7 +117,7 @@ jobs:
             ARCHIVE="$(find "$DIR" -maxdepth 1 -name '*imagebuilder*.tar.zst' -type f -print -quit)"
             test -s "$ARCHIVE"
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --latest=false \
-              --title "ImmortalWrt PPE+NSS ImageBuilder + SDK ($TAG)" \
+              --title "$(python3 scripts/release_title.py "$TAG")" \
               --notes "ABI-matched standalone ImageBuilder and source-build SDK for JDCloud RE-SS-01 (qualcommax/ipq60xx). Use sdk-metadata.json and sdk-feeds.lock.json to verify and pin matching kernel, toolchain and feeds." \
               "$ARCHIVE" "$DIR/base-overlay.tar.gz" "$DIR/imagebuilder-packages.txt" \
               "$META" "$SDK_ARCHIVE" "$SDK_META" "$DIR/sdk-feeds.lock.json" \

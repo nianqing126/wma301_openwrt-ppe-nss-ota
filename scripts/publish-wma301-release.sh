@@ -100,7 +100,7 @@ if ! gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
     -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
 fi
 gh release create "$TAG" -R "$REPO" --verify-tag --latest=false \
-  --title "WMA301 v2.0 | ImmortalWrt 6.18 ($TAG)" \
+  --title "$(python3 "$GITHUB_WORKSPACE/scripts/release_title.py" "$TAG")" \
   --notes-file "$RUNNER_TEMP/wma301-release-notes.md" \
   "$IMAGE" "$MANIFEST" ota.json sha256sums manifest.json \
   official-provenance.json luci-theme-aurora-1.4.0-r1.apk

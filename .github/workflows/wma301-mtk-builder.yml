@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_builder:
-        description: Publish the verified standalone Builder as a prerelease
+        description: Publish the verified standalone ImageBuilder
         type: boolean
         default: false
 permissions:
@@ -98,6 +98,6 @@ jobs:
           cd dist/builder
           tag=$(jq -er .tag builder.json)
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --latest=false --title "WMA301 vendor ImageBuilder ($tag)" \
+            --latest=false --title "$(python3 "$GITHUB_WORKSPACE/ota/scripts/release_title.py" "$tag")" \
             --notes "Standalone Builder for MT7981 vendor Wi-Fi. Includes the matching kernel and local APKs." \
             wma301mtk-imagebuilder.tar.zst builder.json tempinfo-base sha256sums wma301mtk-builder-packages.manifest
