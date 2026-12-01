@@ -1,0 +1,7 @@
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+case "$INTERFACE" in
+    eth0|ra0|rax0|apcli0|apclix0)
+        [ -x /sbin/smp.sh ] && /sbin/smp.sh
+        ;;
+esac

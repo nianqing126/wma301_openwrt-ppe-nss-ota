@@ -24,12 +24,19 @@ turbo_init = turbo / "root/etc/init.d/turboacc"
 turbo_js = turbo / "htdocs/luci-static/resources/view/turboacc.js"
 smp_sh = smp / "files/smp.sh"
 smp_init = smp / "files/mtk_smp.init"
-for script in (turbo_init, smp_init, smp_sh,
+turbo_uci = turbo / "root/etc/uci-defaults/turboacc"
+smp_hotplug = HERE / "files/etc/hotplug.d/net/99-mtk-smp"
+for script in (turbo_init, turbo_uci, smp_init, smp_sh, smp_hotplug,
                HERE / "files/etc/uci-defaults/99-wma301-mtk-apps"):
     subprocess.run(["sh", "-n", script], check=True)
 turbo_init_text = turbo_init.read_text()
 assert 'config_get "fastpath_mh_update_nfct" "config" "fastpath_mh_update_nfct" "1"' in turbo_init_text
 assert "wma301-eqos.active" not in turbo_init_text
+turbo_uci_text = turbo_uci.read_text()
+assert "set_default fastpath_mh_update_nfct 1" in turbo_uci_text
+assert "set_default fastpath_mh_update_nfct 0" not in turbo_uci_text
+smp_hotplug_text = smp_hotplug.read_text()
+assert "/sbin/smp.sh" in smp_hotplug_text and "rax0" in smp_hotplug_text
 turbo_js_text = turbo_js.read_text()
 assert "hnatStatus.contents" in turbo_js_text
 nfct_idx = turbo_js_text.index("fastpath_mh_update_nfct")

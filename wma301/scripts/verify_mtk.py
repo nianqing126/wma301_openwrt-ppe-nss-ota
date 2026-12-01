@@ -65,6 +65,7 @@ HNAT_RPC = "usr/share/rpcd/ucode/luci.wma301-hnat"
 HNAT_PAYLOAD = (
     HNAT_RPC, "www/luci-static/resources/wma301/hnat.js",
     "etc/uci-defaults/99-wma301-mtk-apps",
+    "etc/hotplug.d/net/99-mtk-smp",
 )
 DEVICE = "wma301mtk"
 
@@ -105,7 +106,7 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                 "system revision does not match the verified upstream version")
 
         detailed = subprocess.check_output([str(tool), "-ll", str(rootfs)], text=True)
-        for name in (TEMPINFO, HNAT_RPC, "etc/init.d/ppe-update", "etc/uci-defaults/98-wma301-mtk-firewall"):
+        for name in (TEMPINFO, HNAT_RPC, "etc/init.d/ppe-update", "etc/uci-defaults/98-wma301-mtk-firewall", "etc/hotplug.d/net/99-mtk-smp"):
             require(any(line.startswith("-rwxr-xr-x ") and line.endswith(f" squashfs-root/{name}")
                         for line in detailed.splitlines()), f"{name} is not executable")
         inventory = subprocess.check_output([str(tool), "-ls", str(rootfs)], text=True)
