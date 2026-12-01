@@ -66,8 +66,8 @@ python3 ota/wma301/scripts/mtk_ram_stages.py --upstream immortalwrt --output wma
 
 本分支追加 `mtk/packages.txt`，只覆盖闭源固件的软件包选择。TurboACC MTK 提供 HNAT 启停、绑定阈值、conntrack 计数同步（默认启用 `fastpath_mh_update_nfct=1`，兼顾 HNAT 与 `nlbwmon` 统计）和 TCP 拥塞控制（维持默认 `cubic`）；原先独立 HNAT/WARP 页面合并至网络 → TurboACC，继续使用已测试的只读 RPC。原生防火墙流分载选项不再显示。闭源固件不做限速，SQM 及其 LuCI/中文包、`luci-app-eqos-mtk`、`tc-full` 与 `mtkhqos_util` 均不打入镜像，旧 SQM UCI 配置保留但禁用；其他设备和开源 WMA301 的公共清单不改。
 
-MTK SMP 的上游固定 IRQ 号不直接执行；`/sbin/smp.sh --check` 只读输出实际中断、亲和性和 RPS，保留 irqbalance 直到实机对比验证。不能把诊断脚本当作已经生效的 IRQ 优化。
+MTK SMP 已在 WMA301 Linux 6.18 实机验证后启用动态 GICv3 中断与 RPS 绑核：`/sbin/smp.sh` 按 `GICv3` 硬件中断号动态定位并固定 `229 230`（以太网 TX/RX）至 `CPU0`、`237 243 245`（WED/Wi-Fi、WO CCIF 与非 WED 回退）至 `CPU1`，同时设置 `eth0` RPS 为 `2`、`ra0`/`rax0`/`apcli0`/`apclix0` RPS 为 `3`；并随 `wireless` 重载触发更新，移除不再需要的 `irqbalance`（保留 `/sbin/smp.sh --check` 只读查看）。
 
 新的应用需全源码 Builder 构建；旧 standalone Builder 不含新 APK，不能直接重打包。push 只生成 Actions Artifact，禁止自动发布 OTA。
 
-验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；确认默认开启 conntrack 同步下 nlbwmon 与实际流量一致；记录 SMP inventory；核对 WAN 换口、PBR、Wi-Fi 历史及 OTA。此阶段不宣称 SMP 已经通过真机优化验证。
+验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；确认默认开启 conntrack 同步下 nlbwmon 与实际流量一致；确认 `/sbin/smp.sh --check` 下 237/243 中断均分到 `CPU1`；核对 WAN 换口、PBR、Wi-Fi 历史及 OTA。

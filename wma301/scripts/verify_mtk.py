@@ -121,6 +121,7 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                 "obsolete standalone HNAT menu still installed")
         require("etc/init.d/sqm" not in paths, "duplicate SQM service is still installed")
         require("etc/init.d/eqos" not in paths, "unwanted EQoS service is still installed")
+        require("etc/init.d/irqbalance" not in paths, "conflicting irqbalance service is still installed")
         modules = {
             Path(path).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
             for path in paths if path.startswith("lib/modules/")
