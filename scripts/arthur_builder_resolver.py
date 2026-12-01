@@ -20,8 +20,8 @@ SDK = re.compile(r"^immortalwrt-sdk-qualcommax-ipq60xx[^/]*[.]tar[.]zst$")
 REQUIRED = {
     "builder-metadata.json", "base-overlay.tar.gz", "imagebuilder-packages.txt",
 }
-HYBRID_REQUIRED = REQUIRED | {
-    "snapshot-lock.json", "official-apks.json",
+HYBRID_MARKERS = {"snapshot-lock.json", "official-apks.json"}
+HYBRID_REQUIRED = REQUIRED | HYBRID_MARKERS | {
     "sdk-metadata.json", "sdk-feeds.lock.json",
 }
 
@@ -43,12 +43,7 @@ def valid(release: dict, hybrid: bool) -> bool:
     needed = HYBRID_REQUIRED if hybrid else REQUIRED
     if not needed <= names or sum(bool(IB.fullmatch(n)) for n in names) != 1:
         return False
-    if hybrid:
-        if not str(release.get("name", "")).startswith("Hybrid ImageBuilder + SDK "):
-            return False
-        if sum(bool(SDK.fullmatch(n)) for n in names) != 1:
-            return False
-    return True
+    return not hybrid or sum(bool(SDK.fullmatch(n)) for n in names) == 1
 
 
 def choose(releases: list[dict], policy: dict, requested: str = "") -> dict:
@@ -66,7 +61,7 @@ def choose(releases: list[dict], policy: dict, requested: str = "") -> dict:
         if len(matches) != 1:
             raise ValueError("Requested Builder release is not available")
         release = matches[0]
-        hybrid = str(release.get("name", "")).startswith("Hybrid ImageBuilder + SDK ")
+        hybrid = bool(HYBRID_MARKERS & asset_names(release))
         if not valid(release, hybrid):
             raise ValueError("Requested Builder lacks required verified assets")
         if release["prerelease"] and (not hybrid or requested != approved):
