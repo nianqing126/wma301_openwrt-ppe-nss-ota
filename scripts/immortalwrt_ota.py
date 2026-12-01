@@ -153,20 +153,31 @@ def prepare(overlay: Path, tag: str, build: int, device: str = "arthur") -> None
          f"EXPECTED_IMAGE='{spec['image']}'"),
         ("EXPECTED_MANIFEST='openwrt-pzcn-qualcommax-ipq60xx-jdcloud_re-ss-01.manifest'",
          f"EXPECTED_MANIFEST='{spec['manifest']}'"),
-        ("LATEST=$(jsonfilter -i \"$WORK/github.json\" -e '@.tag_name')",
-         """if ! jq -e 'type == "array"' "$WORK/github.json" >/dev/null 2>&1; then
-    die "invalid GitHub Releases API response"
-fi
-LATEST=$(jq -r --arg image "$EXPECTED_IMAGE" --arg manifest "$EXPECTED_MANIFEST" '
-    [.[] | select(.draft == false and .prerelease == false and
-                  (.tag_name | startswith("__OTA_TAG_PREFIX__")))
-         | select(any(.assets[]?; .name == "ota.json"))
-         | select(any(.assets[]?; .name == $image))
-         | select(any(.assets[]?; .name == $manifest))]
-    | sort_by(.published_at // "") | last | .tag_name // empty
-' "$WORK/github.json") ||
-    die "failed to parse GitHub firmware release index"
-[ -n "$LATEST" ] || die "no ImmortalWrt firmware release is published on this channel" """),
+        ('\tfetch "$RELEASE_API" "$WORK/github.json" || die "cannot reach custom GitHub Releases API"\n\tLATEST=$(jsonfilter -i "$WORK/github.json" -e \'@.tag_name\')',
+         r'''	local page=1 url count
+	: >"$WORK/release-candidates.jsonl"
+	while :; do
+		url=$RELEASE_API
+		[ "$page" -eq 1 ] || url="$url&page=$page"
+		fetch "$url" "$WORK/github.json" || die "cannot reach custom GitHub Releases API"
+		count=$(jq -er 'select(type == "array") | length' "$WORK/github.json") ||
+			die "invalid GitHub Releases API response"
+		jq -c --arg image "$EXPECTED_IMAGE" --arg manifest "$EXPECTED_MANIFEST" '
+			.[] | select(.draft == false and .prerelease == false and
+			             (.tag_name | startswith("__OTA_TAG_PREFIX__")))
+			| select(any(.assets[]?; .name == "ota.json"))
+			| select(any(.assets[]?; .name == $image))
+			| select(any(.assets[]?; .name == $manifest))
+			| {tag_name, published_at}
+		' "$WORK/github.json" >>"$WORK/release-candidates.jsonl" ||
+			die "failed to parse GitHub firmware release index"
+		[ "$count" -eq 100 ] || break
+		page=$((page + 1))
+	done
+	LATEST=$(jq -rs 'sort_by(.published_at // "") | last | .tag_name // empty' \
+		"$WORK/release-candidates.jsonl") || die "failed to parse GitHub firmware release index"
+	[ -n "$LATEST" ] || die "no ImmortalWrt firmware release is published on this channel"
+'''),
         ('\tota-ppe-nss-*) ;;', f'\t{spec["tag_prefix"]}*) ;;'),
         ('\tppe-nss-*) ;;', '\timmortal-*) ;;'),
         ("EXPECTED_BOARD=\'jdcloud,re-ss-01\'", f"EXPECTED_BOARD=\'{spec['board']}\'"),

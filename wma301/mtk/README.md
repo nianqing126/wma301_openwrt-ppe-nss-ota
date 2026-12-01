@@ -18,6 +18,8 @@
 
 ## Actions 与 OTA
 
+主分支的全量构建成功后会自动发布 Builder 和固件预览。补发指定构建时，可运行 [Publish verified vendor build](../../.github/workflows/wma301-mtk-publish.yml) 并填写 Builder run ID，直接发布其中的 Builder 和固件预览。对同一个预览完成真机测试后，使用相同 run ID 选择 stable，即可把同一份固件升为正式 OTA。
+
 1. 运行 [Build vendor ImageBuilder](../../.github/workflows/wma301-mtk-builder.yml)。它编译内核、DTB 和 APK，生成单板型 standalone ImageBuilder、源码直编固件及分阶段 RAM 镜像。在 `main` 手动选择 `publish_builder` 可发布 `wma301mtk-builder-*` 预发布版。
 2. 运行 [Vendor ImageBuilder + OTA](../../.github/workflows/wma301-mtk.yml)，输入该 Builder tag。打包复用同一套内核、DTB 和 APK，验证后上传 `WMA301_VENDOR_VERIFIED_OTA`。
 3. 真机验证后，在 `main` 手动选择 `release_mode=stable` 并确认硬件测试。预览版只供手动下载。
