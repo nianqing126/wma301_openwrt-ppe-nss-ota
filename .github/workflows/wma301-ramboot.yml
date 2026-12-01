@@ -20,7 +20,7 @@ on:
       - 'wma301/files/etc/diag.sh'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: wma301-ramboot-${{ github.ref }}
@@ -119,7 +119,7 @@ jobs:
       - name: Compile RAM recovery FIT (full-source)
         working-directory: wma301/upstream
         run: |
-          make -j2 > ../ramboot-build.log 2>&1 || {
+          make -j"$(nproc)" > ../ramboot-build.log 2>&1 || {
             tail -n 220 ../ramboot-build.log
             exit 1
           }
@@ -142,6 +142,19 @@ jobs:
           path: wma301/dist/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Publish non-OTA RAM-boot Release
+        if: github.ref == 'refs/heads/main' && github.repository == 'pzcn/openwrt-ppe-nss-ota'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y%m%d%H%M)
+          tag="wma301-mt76-ramboot-$stamp"
+          title="WMA301 v2.0 · (mt76) · RAM-boot Recovery · $(date -u +%Y%m%d-%H%M)"
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest=false --title "$title" \
+            --notes "Open-source mt76 initramfs RAM-boot recovery FIT for WMA301 v2.0/v2.1 (U-Boot TFTP bootm; not an OTA release)."
 
       - name: Summary
         if: success()
