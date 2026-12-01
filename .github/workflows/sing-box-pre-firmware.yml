@@ -1,7 +1,6 @@
 name: Firmware preview - sing-box 1.15.0-alpha.13 (Arthur and MX4200 v1)
 
-# Build experimental firmware from ABI-matched existing ImageBuilders. New
-# releases are prerelease-only with preview-* tags, invisible to stable OTA.
+# Build experimental firmware from ABI-matched ImageBuilders and upload Actions artifacts.
 on:
   push:
     branches: [feat/sing-box-v1.15.0-alpha.13]
@@ -71,37 +70,3 @@ jobs:
       source_commit: ${{ inputs.mx_source_commit || '2f7fc8c7b2e8e9b7edea066e42b9fd57f7d64610' }}
       sing_box_pre_version: "1.15.0-alpha.13"
     secrets: inherit
-
-  release-arthur:
-    name: Release Arthur experimental firmware (not stable OTA)
-    needs: [preflight, arthur]
-    if: needs.arthur.result == 'success'
-    runs-on: ubuntu-24.04
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: immortalwrt-repacked-firmware
-          path: ${{ runner.temp }}/alpha-arthur
-      - name: SHA256 and OTA board verification; create prerelease
-        run: |
-          bash scripts/publish-sing-box-preview.sh arthur "$RUNNER_TEMP/alpha-arthur"
-
-  release-mx4200v1:
-    name: Release MX4200 v1 experimental firmware (not stable OTA)
-    needs: [preflight, mx4200v1]
-    if: needs.mx4200v1.result == 'success'
-    runs-on: ubuntu-24.04
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: mx4200v1-fast-repacked-firmware-test
-          path: ${{ runner.temp }}/alpha-mx4200
-      - name: SHA256, Linksys NAND and OTA metadata verification; create prerelease
-        run: |
-          bash scripts/publish-sing-box-preview.sh mx4200v1 "$RUNNER_TEMP/alpha-mx4200"

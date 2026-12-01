@@ -126,7 +126,7 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --latest=false \
-            --title "Package-only ImmortalWrt PPE+NSS Builder/SDK ($TAG)" \
+            --title "$(python3 scripts/release_title.py "$TAG")" \
             --notes "Derived from a verified existing matched Builder/SDK. Removed HomeProxy from package repository and SDK without rebuilding kernel, NSS, DTB or toolchain. New archive hashes are bound to this release." \
             "$IB_ARCHIVE" "$SDK_ARCHIVE" \
             "$DIR/base-overlay.tar.gz" "$DIR/imagebuilder-packages.txt" \

@@ -7,7 +7,6 @@ ROOT="${GITHUB_WORKSPACE:-$(cd "$(dirname "$0")/.." && pwd)}"
 WORK="${RUNNER_TEMP:-/tmp}/immortal-image-repack"
 OUT="${IMMORTAL_OUT_DIR:-$ROOT/out-immortal}"
 PUBLISH_RELEASE="${PUBLISH_RELEASE:-false}"
-RELEASE_PRERELEASE="${RELEASE_PRERELEASE:-false}"
 REPO="${GITHUB_REPOSITORY:-pzcn/openwrt-ppe-nss-ota}"
 META="${BUILDER_META:?Set BUILDER_META to the downloaded builder-metadata.json}"
 ARCHIVE="${BUILDER_ARCHIVE:?Set BUILDER_ARCHIVE to the matching ImageBuilder .tar.zst}"
@@ -222,12 +221,10 @@ if [[ "$PUBLISH_RELEASE" == true ]]; then
 All packages come from the matching standalone builder.
 The ImmortalWrt OTA channel remains independent of OpenWrt.
 EOF
-  release_flags=(--latest=false)
-  [[ "$RELEASE_PRERELEASE" == true ]] && release_flags+=(--prerelease)
   # GitHub created_at is the tag commit date; pin the current source revision.
-  gh release create "$TAG" --repo "$REPO" "${release_flags[@]}" \
+  gh release create "$TAG" --repo "$REPO" --latest=false \
     --target "${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}" \
-    --title "RE-SS-01 ImmortalWrt PPE+NSS ($BUILD_NUMBER)" \
+    --title "$(python3 "$ROOT/scripts/release_title.py" "$TAG")" \
     --notes-file "$OUT/release-notes.md" \
     "$OUT/$IMAGE" "$OUT/$MANIFEST" "$OUT/ota.json" \
     "$OUT/sha256sums" "$OUT/builder-metadata.json"

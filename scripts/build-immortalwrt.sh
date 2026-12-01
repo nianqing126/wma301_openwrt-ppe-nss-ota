@@ -474,7 +474,7 @@ if [[ "$PUBLISH_RELEASE" == true ]]; then
   }
   if ! gh release view "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
     gh release create "$BUILDER_TAG" --repo "$GITHUB_REPOSITORY" \
-      --latest=false --title "ImmortalWrt PPE+NSS Builder and SDK ($BUILDER_TAG)" \
+      --latest=false --title "$(python3 "$ROOT/scripts/release_title.py" "$BUILDER_TAG")" \
       --notes "Standalone ImageBuilder and matching OpenWrt SDK for jdcloud_re-ss-01. See sdk-metadata.json and sdk-feeds.lock.json for exact source revision and SHA256." \
       "$IB_ARCHIVE" "$OUT/base-overlay.tar.gz" \
       "$OUT/imagebuilder-packages.txt" "$OUT/builder-metadata.json" \
@@ -496,7 +496,7 @@ Experimental full-source build: verify wired PPE, Wi-Fi NSS, storage, and
 sysupgrade on the device before enabling unattended OTA.
 EOF
   gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --latest=false \
-    --title "RE-SS-01 ImmortalWrt PPE+NSS ($BUILD_NUMBER)" \
+    --title "$(python3 "$ROOT/scripts/release_title.py" "$TAG")" \
     --notes-file "$OUT/release-notes.md" \
     "$OUT/$IMAGE" "$OUT/$MANIFEST" "$OUT/ota.json" \
     "$OUT/sha256sums" "$OUT/source-commits.txt" "$OUT/immortalwrt.config"

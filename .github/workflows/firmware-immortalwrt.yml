@@ -116,10 +116,9 @@ jobs:
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
-      PUBLISH_RELEASE: ${{ github.ref == 'refs/heads/main' && (inputs.publish_policy == 'yes' || (inputs.publish_policy != 'no' && (github.event_name != 'workflow_dispatch' || inputs.publish_release))) }}
+      PUBLISH_RELEASE: ${{ github.ref == 'refs/heads/main' && !inputs.sing_box_pre_version && inputs.publish_policy != 'preview' && (inputs.publish_policy == 'yes' || (inputs.publish_policy != 'no' && (github.event_name != 'workflow_dispatch' || inputs.publish_release))) }}
       SING_BOX_PRE_VERSION: ${{ inputs.sing_box_pre_version || '' }}
       OTA_BUILD_EPOCH: ${{ inputs.ota_build_epoch || '' }}
-      RELEASE_PRERELEASE: ${{ inputs.publish_policy == 'preview' }}
     steps:
       - uses: actions/checkout@v4
       - name: Find a published Builder and check if firmware changed
