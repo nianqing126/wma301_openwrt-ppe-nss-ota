@@ -70,4 +70,4 @@ MTK SMP 已在 WMA301 Linux 6.18 实机验证后启用动态 GICv3 中断与 RPS
 
 新的应用需全源码 Builder 构建；旧 standalone Builder 不含新 APK，不能直接重打包。push 只生成 Actions Artifact，禁止自动发布 OTA。
 
-验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；确认默认开启 conntrack 同步下 nlbwmon 与实际流量一致；确认 `/sbin/smp.sh --check` 下 237/243 中断均分到 `CPU1`；核对 WAN 换口、PBR、Wi-Fi 历史及 OTA。
+验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；确认默认开启 conntrack 同步下 nlbwmon 与实际流量一致；确认 `/sbin/smp.sh --check` 下 237/243 中断均分到 `CPU1`；核对 PBR、Wi-Fi 历史及 OTA。
