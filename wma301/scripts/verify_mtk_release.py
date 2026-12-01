@@ -51,7 +51,16 @@ def verify(artifact: Path, commit: str) -> dict[str, str]:
             lock["sha256"]["wma301mtk-builder-packages.manifest"],
             "firmware payload differs from its OTA metadata or Builder packages")
     check_inventory(firmware, hashes)
-    return {"builder": builder_tag, "firmware": release_tag}
+    recovery_name = "immortalwrt-mediatek-filogic-tplink_wma301-v2-mtk-initramfs-recovery.itb"
+    source_fw = artifact / "firmware"
+    recovery = source_fw / recovery_name
+    require(recovery.is_file(), f"missing MTK recovery FIT: {recovery}")
+    fw_sums = {
+        name: digest
+        for digest, name in (line.split("  ", 1) for line in (source_fw / "sha256sums").read_text().splitlines())
+    }
+    require(fw_sums.get(recovery_name) == sha256(recovery), "wrong checksum for MTK recovery FIT")
+    return {"builder": builder_tag, "firmware": release_tag, "recovery": recovery_name}
 
 
 if __name__ == "__main__":

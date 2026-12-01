@@ -65,17 +65,23 @@ jobs:
           tags=$(python3 wma301/scripts/verify_mtk_release.py vendor-build "$SOURCE_SHA")
           builder=$(jq -er .builder <<<"$tags")
           firmware=$(jq -er .firmware <<<"$tags")
+          recovery=$(jq -er .recovery <<<"$tags")
+
+          rm -rf release-fw
+          cp -a vendor-build/repack-smoke release-fw
+          cp -a "vendor-build/firmware/$recovery" "release-fw/$recovery"
+          (cd release-fw && sha256sum "$recovery" >> sha256sums && sha256sum -c sha256sums)
 
           verify_published() {
             local staging
             gh release view "$2" --json isDraft --jq '(.isDraft == false)' | grep -Fx true
             staging=$(mktemp -d)
             gh release download "$2" --dir "$staging"
-            diff -qr "vendor-build/$1" "$staging"
+            diff -qr "$1" "$staging"
           }
 
           if gh release view "$builder" >/dev/null 2>&1; then
-            verify_published builder "$builder"
+            verify_published vendor-build/builder "$builder"
           else
             gh release create "$builder" vendor-build/builder/* --target "$SOURCE_SHA" \
               --latest=false --title "$(python3 scripts/release_title.py "$builder")" \
@@ -83,10 +89,10 @@ jobs:
           fi
           title=$(python3 scripts/release_title.py "$firmware")
           if gh release view "$firmware" >/dev/null 2>&1; then
-            verify_published repack-smoke "$firmware"
+            verify_published release-fw "$firmware"
             gh release edit "$firmware" --title "$title" --prerelease=false --latest=false
           else
-            gh release create "$firmware" vendor-build/repack-smoke/* --target "$SOURCE_SHA" \
+            gh release create "$firmware" release-fw/* --target "$SOURCE_SHA" \
               --latest=false --title "$title" \
               --notes "Firmware for WMA301 v2.x with the MTK driver and single-UBI layout. Builder: $builder."
           fi
