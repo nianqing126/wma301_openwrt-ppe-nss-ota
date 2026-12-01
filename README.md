@@ -39,8 +39,8 @@ logread | grep -Ei 'f2fs|overlay|mount_root'
 - [构建与版本判定](docs/IMMORTALWRT-PPE-NSS.md)
 - [临时补丁](docs/TEMPORARY-PATCHES.md)
 - [PPE/NSS 监控](docs/PPE-NSS-MONITOR.md)
-- [Tailscale 与 WOL](docs/TAILSCALE-WOL.md)
-- [sing-box](docs/SINGBOX.md)
+- [Tailscale 与 WOL](docs/TAILSCALE-WOL.md)（亚瑟 LuCI：`VPN → Tailscale`、`服务 → 网络唤醒`）
+- [sing-box](docs/SINGBOX.md)（亚瑟 LuCI：`服务 → sing-box`）
 - [Dr.COM 源码（不打包）](docs/DRCOM-CAMPUS.md)
 - [中文本地化](docs/CHINESE-LOCALIZATION.md)
 

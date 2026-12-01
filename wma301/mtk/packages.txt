@@ -2,11 +2,15 @@
 luci-app-turboacc-mtk
 luci-i18n-turboacc-mtk-zh-cn
 mtk-smp
+-cpufreq
+-luci-app-cpufreq
+-luci-i18n-cpufreq-zh-cn
 -irqbalance
 -luci-app-irqbalance
 -luci-i18n-irqbalance-zh-cn
 -luci-app-sqm
 -sqm-scripts
 -luci-i18n-sqm-zh-cn
+# MT7981B runs at a fixed 1.3 GHz clock without a cpufreq OPP table.
 # mtk-smp manages MT7981 GICv3 IRQ/RPS affinity directly (no irqbalance).
 # No bandwidth shaping: exclude luci-app-eqos-mtk, tc-full, and mtkhqos_util.

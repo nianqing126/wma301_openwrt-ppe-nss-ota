@@ -100,3 +100,29 @@ index 556ffcb..cecdb5e 100644
 +
 +# Modern kbuild consumes locally defined compiler flags via ccflags-y.
 +ccflags-y += $(EXTRA_CFLAGS)
+diff --git a/mt_wifi/embedded/common/cmm_cfg.c b/mt_wifi/embedded/common/cmm_cfg.c
+--- a/mt_wifi/embedded/common/cmm_cfg.c
++++ b/mt_wifi/embedded/common/cmm_cfg.c
+@@ -13627,6 +13627,9 @@ INT32 set_datcfg_ack_cts_timeout (RTMP_ADAPTER *pAd)
+ 	}
+ 
+ 	for (idx = 0; idx < DBDC_BAND_NUM; idx++) {
++		if (pAd->CommonCfg.ack_cts_enable[idx] == FALSE)
++			continue;
++
+ 		if (pAd->CommonCfg.distance[idx] > 0) {
+ 			value = pAd->CommonCfg.distance[idx];
+ 			value = (value / LIGHT_SPEED * 2) & MAX_ACK_TIMEOUT;
+diff --git a/mt_wifi/embedded/common/cmm_info.c b/mt_wifi/embedded/common/cmm_info.c
+--- a/mt_wifi/embedded/common/cmm_info.c
++++ b/mt_wifi/embedded/common/cmm_info.c
+@@ -21129,6 +21129,9 @@ INT TxCCKStreamCtrl(
+ 	if (!u1CCKTxStream)
+ 		u1CCKTxStream = 1;
+ 
++	if (!IS_MT7622(pAd))
++		return TRUE;
++
+ 	/* sanity check for input parameter range */
+ 	if (u1CCKTxStream >= WF_NUM) {
+ 		MTWF_DBG(pAd, DBG_CAT_ALL, DBG_SUBCAT_ALL, DBG_LVL_ERROR, "set wrong parameters\n");

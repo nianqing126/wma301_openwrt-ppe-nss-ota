@@ -11,9 +11,11 @@ OVERRIDES = HERE / "application-overrides"
 selected = set(selected_packages())
 assert {"luci-app-turboacc-mtk", "mtk-smp",
         "luci-i18n-turboacc-mtk-zh-cn",
+        "-cpufreq", "-luci-app-cpufreq", "-luci-i18n-cpufreq-zh-cn",
         "-irqbalance", "-luci-app-irqbalance", "-luci-i18n-irqbalance-zh-cn",
         "-luci-app-sqm", "-sqm-scripts", "-luci-i18n-sqm-zh-cn"} <= selected
-assert not {"irqbalance", "luci-app-irqbalance", "luci-i18n-irqbalance-zh-cn",
+assert not {"cpufreq", "luci-app-cpufreq", "luci-i18n-cpufreq-zh-cn",
+            "irqbalance", "luci-app-irqbalance", "luci-i18n-irqbalance-zh-cn",
             "luci-app-sqm", "sqm-scripts", "luci-app-eqos-mtk",
             "luci-i18n-eqos-mtk-zh-cn", "tc-full", "mtkhqos_util"} & selected
 assert not (OVERRIDES / "luci-app-eqos-mtk").exists()
@@ -36,6 +38,8 @@ turbo_rpc = (turbo / "root/usr/share/rpcd/ucode/luci.turboacc").read_text()
 assert "popen" in turbo_rpc and "from 'fs'" in turbo_rpc
 hnat_js = (HERE / "files/www/luci-static/resources/wma301/hnat.js").read_text()
 assert "'require baseclass';" in hnat_js and "return baseclass.extend(" in hnat_js
+wifi_js = (OVERRIDES / "luci-app-mtwifi-cfg/root/usr/share/luci-app-mtwifi-cfg/wireless-mtk.js").read_text()
+assert all(k in wifi_js for k in ("穿墙模式", "均衡模式", "节能模式"))
 turbo_uci_text = turbo_uci.read_text()
 assert "set_default fastpath_mh_update_nfct 1" in turbo_uci_text
 assert "set_default fastpath_mh_update_nfct 0" not in turbo_uci_text
