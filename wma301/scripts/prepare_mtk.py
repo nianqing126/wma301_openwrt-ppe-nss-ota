@@ -20,7 +20,7 @@ VENDOR_PATCHES = (
 DRIVERS = ("conninfra", "warp", "mt_wifi", "wifi-profile")
 APPLICATIONS = (
     "datconf", "l1parser", "hnat-detect", "mtwifi-cfg-ucode", "luci-app-mtwifi-cfg",
-    "luci-app-turboacc-mtk", "luci-app-eqos-mtk", "mtk-smp",
+    "luci-app-turboacc-mtk", "mtk-smp",
 )
 KERNEL_OVERLAY = (
     "drivers/net/ethernet/mediatek/mtk_hnat",

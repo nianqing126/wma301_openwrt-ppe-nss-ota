@@ -168,7 +168,7 @@ return view.extend({
 
 		o = s.option(form.Flag, 'fastpath_mh_update_nfct', _('Enable HNAT counter update'),
 		_('Update HNAT counter to nf_conntrack. May impact performance.'));
-		o.default = o.disabled;
+		o.default = o.enabled;
 		o.rmempty = false;
 		o.depends('fastpath', 'mediatek_hnat');
 

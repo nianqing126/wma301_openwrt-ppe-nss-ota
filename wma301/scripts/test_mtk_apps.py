@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail early if the experimental vendor application profile loses its safeguards."""
+"""Fail early if the vendor application profile loses its safeguards."""
 from pathlib import Path
 import subprocess
 import json
@@ -9,30 +9,31 @@ from mtk_packages import selected_packages
 HERE = Path(__file__).resolve().parents[1] / "mtk"
 OVERRIDES = HERE / "application-overrides"
 selected = set(selected_packages())
-assert {"luci-app-turboacc-mtk", "luci-app-eqos-mtk", "mtk-smp",
-        "luci-i18n-turboacc-mtk-zh-cn", "luci-i18n-eqos-mtk-zh-cn",
+assert {"luci-app-turboacc-mtk", "mtk-smp",
+        "luci-i18n-turboacc-mtk-zh-cn",
         "luci-app-irqbalance", "-luci-app-sqm", "-sqm-scripts",
         "-luci-i18n-sqm-zh-cn"} <= selected
-assert not {"luci-app-sqm", "sqm-scripts", "mtkhqos_util"} & selected
+assert not {"luci-app-sqm", "sqm-scripts", "luci-app-eqos-mtk",
+            "luci-i18n-eqos-mtk-zh-cn", "tc-full", "mtkhqos_util"} & selected
+assert not (OVERRIDES / "luci-app-eqos-mtk").exists()
 
 turbo = OVERRIDES / "luci-app-turboacc-mtk"
-eqos = OVERRIDES / "luci-app-eqos-mtk"
 smp = OVERRIDES / "mtk-smp"
-cli = eqos / "root/usr/sbin/eqos"
-for script in (cli, eqos / "root/etc/init.d/eqos",
-               turbo / "root/etc/init.d/turboacc", smp / "files/mtk_smp.init",
+turbo_init = turbo / "root/etc/init.d/turboacc"
+turbo_js = turbo / "htdocs/luci-static/resources/view/turboacc.js"
+for script in (turbo_init, smp / "files/mtk_smp.init",
                smp / "files/smp.sh", HERE / "files/etc/uci-defaults/99-wma301-mtk-apps"):
     subprocess.run(["sh", "-n", script], check=True)
-source = cli.read_text()
-assert '64-QDMA layout unavailable' in source
-assert '[ -e "$ACTIVE" ] || return 0' in source
-assert 'pbr.config.enabled' in source
-assert 'if ! eqos check; then' in (eqos / "root/etc/init.d/eqos").read_text()
-assert 'o.readonly = true;' in (eqos / "htdocs/luci-static/resources/view/eqos.js").read_text()
-assert 'hnatStatus.contents' in (turbo / "htdocs/luci-static/resources/view/turboacc.js").read_text()
+turbo_init_text = turbo_init.read_text()
+assert 'config_get "fastpath_mh_update_nfct" "config" "fastpath_mh_update_nfct" "1"' in turbo_init_text
+assert "wma301-eqos.active" not in turbo_init_text
+turbo_js_text = turbo_js.read_text()
+assert "hnatStatus.contents" in turbo_js_text
+nfct_idx = turbo_js_text.index("fastpath_mh_update_nfct")
+assert "o.default = o.enabled;" in turbo_js_text[nfct_idx:nfct_idx + 220]
 acl = json.loads((turbo / "root/usr/share/rpcd/acl.d/luci-app-turboacc.json").read_text())
 assert acl["luci-app-turboacc"]["read"]["ubus"]["luci.wma301-hnat"] == ["status"]
 assert not (HERE / "files/usr/share/luci/menu.d/luci-app-wma301-hnat.json").exists()
-assert 'smp_affinity_list' in (smp / "files/smp.sh").read_text()
-assert 'return 0' in (smp / "files/mtk_smp.init").read_text()
-print("PASS: vendor app selection, telemetry integration and experimental safeguards")
+assert "smp_affinity_list" in (smp / "files/smp.sh").read_text()
+assert "return 0" in (smp / "files/mtk_smp.init").read_text()
+print("PASS: vendor app selection, telemetry integration and safeguards")

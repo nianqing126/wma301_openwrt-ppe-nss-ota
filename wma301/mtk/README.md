@@ -64,12 +64,10 @@ python3 ota/wma301/scripts/mtk_ram_stages.py --upstream immortalwrt --output wma
 
 ## MTK 应用测试版（第一阶段）
 
-本分支追加 `mtk/packages.txt`，只覆盖闭源固件的软件包选择。TurboACC MTK 提供 HNAT 启停、绑定阈值、conntrack 计数同步和 TCP 拥塞控制；原先独立 HNAT/WARP 页面合并至网络 → TurboACC，继续使用已测试的只读 RPC。原生防火墙流分载选项不再显示。SQM 及其 LuCI、中文包不打入闭源测试镜像，旧 UCI 配置保留但禁用；其他设备和开源 WMA301 的公共清单不改。
-
-**EQoS 仍是实验组件，不是已实现的硬件 QoS。** Chasey 的 EQoS 需要 64 个 QDMA TX 队列和 `/sys/kernel/debug/mtketh/qdma_*` 控制接口；当前 6.18 基线的 MT7981 只有 16 个队列，且没有移植 Chasey 的 999-eth-90/999-zzz-5113/999-eth-27 配套修改。第一阶段不碰 Ethernet 数据面，UI 锁定启用项，命令行启动先校验完整队列和控制节点；禁用时不清理其他服务的队列。PBR 和 EQoS 的标记尚未验证，禁止同时启动。后续单独移植 QDMA 并实机验证后再解除 UI 锁定。未引入 mtkhqos_util。
+本分支追加 `mtk/packages.txt`，只覆盖闭源固件的软件包选择。TurboACC MTK 提供 HNAT 启停、绑定阈值、conntrack 计数同步（默认启用 `fastpath_mh_update_nfct=1`，兼顾 HNAT 与 `nlbwmon` 统计）和 TCP 拥塞控制（维持默认 `cubic`）；原先独立 HNAT/WARP 页面合并至网络 → TurboACC，继续使用已测试的只读 RPC。原生防火墙流分载选项不再显示。闭源固件不做限速，SQM 及其 LuCI/中文包、`luci-app-eqos-mtk`、`tc-full` 与 `mtkhqos_util` 均不打入镜像，旧 SQM UCI 配置保留但禁用；其他设备和开源 WMA301 的公共清单不改。
 
 MTK SMP 的上游固定 IRQ 号不直接执行；`/sbin/smp.sh --check` 只读输出实际中断、亲和性和 RPS，保留 irqbalance 直到实机对比验证。不能把诊断脚本当作已经生效的 IRQ 优化。
 
 新的应用需全源码 Builder 构建；旧 standalone Builder 不含新 APK，不能直接重打包。push 只生成 Actions Artifact，禁止自动发布 OTA。
 
-验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；打开 conntrack 同步后对比 nlbwmon 与实际流量；确认 EQoS 无可用布局时无法启动且不修改队列；记录 SMP inventory；核对 WAN 换口、PBR、Wi-Fi 历史及 OTA。此阶段不宣称硬件限速或 SMP 已经通过真机验证。
+验收：检查 TurboACC 页面及 WARP/PPE 状态；关闭/启用 HNAT 后检查 WAN 连通性、绑定流表和统计；确认默认开启 conntrack 同步下 nlbwmon 与实际流量一致；记录 SMP inventory；核对 WAN 换口、PBR、Wi-Fi 历史及 OTA。此阶段不宣称 SMP 已经通过真机优化验证。

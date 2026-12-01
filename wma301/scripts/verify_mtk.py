@@ -113,14 +113,14 @@ def verify_rootfs(image: Path, tool: Path, overlay: Path, revision: str) -> None
                  if line.startswith("squashfs-root/")}
         require("usr/sbin/iwpriv" in paths, "WEXT tool missing from FIT")
         required_apps = {
-            "etc/init.d/turboacc", "etc/init.d/eqos", "usr/sbin/eqos", "sbin/smp.sh",
+            "etc/init.d/turboacc", "sbin/smp.sh",
             "www/luci-static/resources/view/turboacc.js",
-            "www/luci-static/resources/view/eqos.js",
         }
         require(required_apps <= paths, f"missing vendor app payload: {sorted(required_apps - paths)}")
         require("usr/share/luci/menu.d/luci-app-wma301-hnat.json" not in paths,
                 "obsolete standalone HNAT menu still installed")
         require("etc/init.d/sqm" not in paths, "duplicate SQM service is still installed")
+        require("etc/init.d/eqos" not in paths, "unwanted EQoS service is still installed")
         modules = {
             Path(path).name.removesuffix(".zst").removesuffix(".xz").removesuffix(".gz")
             for path in paths if path.startswith("lib/modules/")

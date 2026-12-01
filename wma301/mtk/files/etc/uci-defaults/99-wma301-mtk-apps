@@ -6,9 +6,4 @@ if [ -f /etc/config/sqm ]; then
     done
     uci -q commit sqm
 fi
-# Current MT7981 6.18 kernel exposes 16 TX queues, not EQoS's 64.
-if [ -f /etc/config/eqos ]; then
-    uci -q set eqos.config.enabled=0
-    uci -q commit eqos
-fi
 exit 0
