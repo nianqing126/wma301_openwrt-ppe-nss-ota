@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -110,10 +111,32 @@ def repack(bundle: Path, tag: str, output: Path, epoch: int) -> None:
         ], check=True)
         images = work / "images"
         package_selection = sorted(packages) + sorted(f"-{name}" for name in STOCK_WIFI)
+        env = os.environ.copy()
+        clean_path = [p for p in env.get("PATH", "").split(":")
+                      if p.startswith("/") and " " not in p]
+        env["PATH"] = ":".join(clean_path) if clean_path else "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        # OpenWrt's bundled host openssl rejects Ubuntu's OpenSSL 3.0 providers stanza.
+        env.setdefault("OPENSSL_CONF", "/dev/null")
+        subprocess.run(["make", "-s", "_check_keys"], cwd=builder, env=env, check=True)
+        apks = sorted(p.name for p in (builder / "packages").glob("*.apk"))
+        require(bool(apks), "vendor Builder contains no local APKs")
+        mkndx = [
+            str(builder / "staging_dir/host/bin/apk"),
+            "mkndx", "--allow-untrusted", "--output", "packages.adb",
+        ]
+        if "CONFIG_SIGNATURE_CHECK=y" in config:
+            mkndx += [
+                "--keys-dir", str(builder / "keys"),
+                "--sign", str(builder / "keys/local-private-key.pem"),
+            ]
+        mkndx += apks
+        subprocess.run(mkndx, cwd=builder / "packages", env=env, check=True)
+        require((builder / "packages/packages.adb").is_file(),
+                "failed to create local APK index packages.adb")
         subprocess.run([
             "make", "image", f"PROFILE={PROFILE}", f"PACKAGES={' '.join(package_selection)}",
             f"FILES={overlay}", f"BIN_DIR={images}",
-        ], cwd=builder, check=True)
+        ], cwd=builder, env=env, check=True)
         require(read_manifest(images / MANIFEST) == packages,
                 "repack changed the kernel-matched Builder package set")
         require(fit_components(images / IMAGE) == meta["fit_components"],
