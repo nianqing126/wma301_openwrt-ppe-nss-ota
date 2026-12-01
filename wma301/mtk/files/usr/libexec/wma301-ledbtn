@@ -1,0 +1,282 @@
+#!/bin/sh
+# WMA301 LED schedule, manual quiet mode, and WPS physical button actions.
+
+. /lib/functions.sh
+
+CRON_FILE="/etc/crontabs/root"
+CRON_TAG="# wma301-led-schedule"
+
+parse_hhmm_minutes() {
+	local val="$1"
+	local h m
+	case "$val" in
+	[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9])
+		h="${val%%:*}"
+		m="${val##*:}"
+		h="${h#0}"
+		m="${m#0}"
+		[ -n "$h" ] || h=0
+		[ -n "$m" ] || m=0
+		echo $((h * 60 + m))
+		return 0
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+led_off() {
+	local led
+	for led in /sys/class/leds/*; do
+		[ -e "$led/brightness" ] || continue
+		[ -w "$led/trigger" ] && echo none > "$led/trigger" 2>/dev/null
+		echo 0 > "$led/brightness" 2>/dev/null
+	done
+}
+
+led_on() {
+	if [ -x /etc/init.d/led ]; then
+		/etc/init.d/led turnon >/dev/null 2>&1
+	else
+		. /etc/diag.sh
+		set_state done
+	fi
+}
+
+is_night_window() {
+	local enabled start_str end_str now_str start_min end_min now_min
+	enabled="$(uci -q get system.led_schedule.night_enabled)"
+	[ "$enabled" = "1" ] || return 1
+
+	start_str="$(uci -q get system.led_schedule.night_start)"
+	end_str="$(uci -q get system.led_schedule.night_end)"
+	[ -n "$start_str" ] || start_str="23:00"
+	[ -n "$end_str" ] || end_str="07:00"
+
+	start_min="$(parse_hhmm_minutes "$start_str")" || return 1
+	end_min="$(parse_hhmm_minutes "$end_str")" || return 1
+	now_str="$(date +%H:%M)"
+	now_min="$(parse_hhmm_minutes "$now_str")" || return 1
+
+	[ "$start_min" -eq "$end_min" ] && return 1
+	if [ "$start_min" -lt "$end_min" ]; then
+		[ "$now_min" -ge "$start_min" ] && [ "$now_min" -lt "$end_min" ]
+		return $?
+	else
+		[ "$now_min" -ge "$start_min" ] || [ "$now_min" -lt "$end_min" ]
+		return $?
+	fi
+}
+
+led_apply() {
+	if [ "$(uci -q get system.@system[-1].leds_off)" = "1" ] || is_night_window; then
+		led_off
+	else
+		led_on
+	fi
+}
+
+led_blink() {
+	local color="$1"
+	local count="${2:-2}"
+	local feedback led maxb i
+	feedback="$(uci -q get system.wps.led_feedback)"
+	[ "$feedback" = "0" ] && return 0
+
+	led_off
+	i=0
+	while [ "$i" -lt "$count" ]; do
+		for led in /sys/class/leds/*"$color"*; do
+			[ -e "$led/brightness" ] || continue
+			maxb="$(cat "$led/max_brightness" 2>/dev/null || echo 1)"
+			echo "$maxb" > "$led/brightness" 2>/dev/null
+		done
+		usleep 150000 2>/dev/null || sleep 1
+		for led in /sys/class/leds/*"$color"*; do
+			[ -e "$led/brightness" ] || continue
+			echo 0 > "$led/brightness" 2>/dev/null
+		done
+		usleep 150000 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
+	led_apply
+}
+
+led_toggle() {
+	if [ "$(uci -q get system.@system[-1].leds_off)" = "1" ]; then
+		uci -q set system.@system[-1].leds_off=0
+		uci -q commit system
+		led_on
+	else
+		uci -q set system.@system[-1].leds_off=1
+		uci -q commit system
+		led_off
+	fi
+}
+
+wifi_has_enabled() {
+	local sec disabled found_enabled=1
+	config_load wireless
+	check_dev() {
+		config_get disabled "$1" disabled "0"
+		[ "$disabled" != "1" ] && found_enabled=0
+	}
+	config_foreach check_dev wifi-device
+	return "$found_enabled"
+}
+
+wifi_toggle() {
+	local target
+	if wifi_has_enabled; then
+		target=1
+	else
+		target=0
+	fi
+	config_load wireless
+	set_dev() {
+		uci -q set "wireless.$1.disabled=$target"
+	}
+	config_foreach set_dev wifi-device
+	uci -q commit wireless
+	if [ "$target" = "1" ]; then
+		led_blink red 2
+	else
+		led_blink green 2
+	fi
+	wifi reload >/dev/null 2>&1 &
+}
+
+txpower_cycle() {
+	local cur="" next blink_color blink_count
+	config_load wireless
+	find_cur() {
+		local hwtype txp
+		config_get hwtype "$1" type ""
+		[ "$hwtype" = "mtwifi" ] || return 0
+		[ -z "$cur" ] && config_get cur "$1" txpower "100"
+	}
+	config_foreach find_cur wifi-device
+	case "$cur" in
+	*[!0-9]*|"") cur=100 ;;
+	esac
+
+	if [ "$cur" -ge 75 ]; then
+		next=50
+		blink_color="green"
+		blink_count=2
+	elif [ "$cur" -ge 38 ]; then
+		next=25
+		blink_color="red"
+		blink_count=1
+	else
+		next=100
+		blink_color="green"
+		blink_count=3
+	fi
+
+	apply_txp() {
+		local hwtype
+		config_get hwtype "$1" type ""
+		[ "$hwtype" = "mtwifi" ] || return 0
+		uci -q set "wireless.$1.txpower=$next"
+	}
+	config_foreach apply_txp wifi-device
+	uci -q commit wireless
+	led_blink "$blink_color" "$blink_count"
+	wifi reload >/dev/null 2>&1 &
+}
+
+sync_cron() {
+	local enabled start_str end_str sh sm eh em tmp
+	enabled="$(uci -q get system.led_schedule.night_enabled)"
+	start_str="$(uci -q get system.led_schedule.night_start)"
+	end_str="$(uci -q get system.led_schedule.night_end)"
+	[ -n "$start_str" ] || start_str="23:00"
+	[ -n "$end_str" ] || end_str="07:00"
+
+	mkdir -p /etc/crontabs
+	tmp="$(mktemp /tmp/wma301-cron.XXXXXX)"
+	if [ -f "$CRON_FILE" ]; then
+		grep -v "$CRON_TAG" "$CRON_FILE" > "$tmp" || true
+	fi
+
+	if [ "$enabled" = "1" ] &&
+	   parse_hhmm_minutes "$start_str" >/dev/null &&
+	   parse_hhmm_minutes "$end_str" >/dev/null; then
+		sh="${start_str%%:*}"; sh="${sh#0}"; [ -n "$sh" ] || sh=0
+		sm="${start_str##*:}"; sm="${sm#0}"; [ -n "$sm" ] || sm=0
+		eh="${end_str%%:*}"; eh="${eh#0}"; [ -n "$eh" ] || eh=0
+		em="${end_str##*:}"; em="${em#0}"; [ -n "$em" ] || em=0
+		if [ "$((sh * 60 + sm))" -ne "$((eh * 60 + em))" ]; then
+			printf '%s %s * * * /usr/libexec/wma301-ledbtn led-apply %s\n' "$sm" "$sh" "$CRON_TAG" >> "$tmp"
+			printf '%s %s * * * /usr/libexec/wma301-ledbtn led-apply %s\n' "$em" "$eh" "$CRON_TAG" >> "$tmp"
+		fi
+	fi
+
+	if [ ! -f "$CRON_FILE" ] || ! cmp -s "$tmp" "$CRON_FILE"; then
+		mv "$tmp" "$CRON_FILE"
+		chmod 600 "$CRON_FILE"
+		/etc/init.d/cron enabled >/dev/null 2>&1 && /etc/init.d/cron reload >/dev/null 2>&1 || true
+	else
+		rm -f "$tmp"
+	fi
+}
+
+run_action() {
+	case "$1" in
+	toggle_led)
+		led_toggle
+		;;
+	cycle_txpower)
+		txpower_cycle
+		;;
+	toggle_wifi)
+		wifi_toggle
+		;;
+	reboot)
+		led_blink red 3
+		sync
+		reboot
+		;;
+	none|"")
+		;;
+	*)
+		logger -t wma301-ledbtn "Unknown WPS button action: $1"
+		;;
+	esac
+}
+
+case "$1" in
+led-off)
+	led_off
+	;;
+led-on)
+	led_on
+	;;
+led-apply)
+	led_apply
+	;;
+led-toggle)
+	led_toggle
+	;;
+led-blink)
+	led_blink "${2:-green}" "${3:-2}"
+	;;
+wifi-toggle)
+	wifi_toggle
+	;;
+txpower-cycle)
+	txpower_cycle
+	;;
+sync-cron)
+	sync_cron
+	;;
+run-action)
+	run_action "$2"
+	;;
+*)
+	echo "Usage: $0 {led-off|led-on|led-apply|led-toggle|led-blink|wifi-toggle|txpower-cycle|sync-cron|run-action <act>}" >&2
+	exit 2
+	;;
+esac

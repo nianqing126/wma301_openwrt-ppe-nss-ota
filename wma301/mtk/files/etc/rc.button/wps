@@ -1,0 +1,29 @@
+#!/bin/sh
+
+WPS_LONG_FLAG="/tmp/wma301-wps.long"
+
+case "$ACTION" in
+pressed)
+	rm -f "$WPS_LONG_FLAG"
+	return 3
+	;;
+timeout)
+	touch "$WPS_LONG_FLAG"
+	act="$(uci -q get system.wps.long_action)"
+	[ -n "$act" ] || act="toggle_wifi"
+	/usr/libexec/wma301-ledbtn run-action "$act" >/dev/null 2>&1 &
+	;;
+released)
+	if [ -f "$WPS_LONG_FLAG" ]; then
+		rm -f "$WPS_LONG_FLAG"
+		return 0
+	fi
+	if [ "${SEEN:-0}" -lt 3 ]; then
+		act="$(uci -q get system.wps.short_action)"
+		[ -n "$act" ] || act="toggle_led"
+		/usr/libexec/wma301-ledbtn run-action "$act" >/dev/null 2>&1 &
+	fi
+	;;
+esac
+
+return 0

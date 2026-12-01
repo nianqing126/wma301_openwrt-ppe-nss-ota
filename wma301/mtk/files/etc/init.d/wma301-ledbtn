@@ -1,0 +1,17 @@
+#!/bin/sh /etc/rc.common
+
+START=96
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/wma301-ledbtn sync-cron
+	/usr/libexec/wma301-ledbtn led-apply
+}
+
+reload_service() {
+	start_service
+}
+
+service_triggers() {
+	procd_add_reload_trigger "system"
+}

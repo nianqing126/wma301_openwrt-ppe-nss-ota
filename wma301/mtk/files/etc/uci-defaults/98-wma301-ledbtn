@@ -1,0 +1,19 @@
+#!/bin/sh
+
+if [ -z "$(uci -q get system.led_schedule)" ]; then
+	uci -q set system.led_schedule=wma301_led
+	uci -q set system.led_schedule.night_enabled=0
+	uci -q set system.led_schedule.night_start=23:00
+	uci -q set system.led_schedule.night_end=07:00
+fi
+
+if [ -z "$(uci -q get system.wps)" ]; then
+	uci -q set system.wps=wma301_button
+	uci -q set system.wps.short_action=toggle_led
+	uci -q set system.wps.long_action=toggle_wifi
+	uci -q set system.wps.led_feedback=1
+fi
+
+uci -q commit system
+/etc/init.d/wma301-ledbtn enable >/dev/null 2>&1 || true
+exit 0

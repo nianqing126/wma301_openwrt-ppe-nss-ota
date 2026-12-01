@@ -1037,13 +1037,23 @@ return view.extend({
 						o.value('2', _('Force'));
 					}
 
+					o = ss.taboption('advanced', form.Flag, 'scs', '智能抗干扰 (SCS)',
+						'启用联发科 Smart Carrier Sense 动态载波侦听，在高干扰环境下自动优化 CCA 门限以提升吞吐与稳定性。');
+					o.default = o.enabled;
+					o.rmempty = false;
+
 					var is_dbdc_main = uci.get('wireless', radioNet.getWifiDeviceName(), 'dbdc_main') == '1';
 
 					if (is_dbdc_main)
 					{
 						o = ss.taboption('advanced', form.Flag, 'whnat', _('Wireless HWNAT'));
 						o.default = o.enabled;
-	
+
+						o = ss.taboption('advanced', form.Flag, 'greenap', '绿色节能 (GreenAP)',
+							'无无线终端连接时自动休眠多余射频通道，降低待机功耗与芯片发热（芯片级全局生效）。');
+						o.default = o.enabled;
+						o.rmempty = false;
+
 						o = ss.taboption('advanced', form.Value, 'beacon_int', _('Beacon Interval'));
 						o.optional = true;
 						o.datatype = 'range(20,999)';
@@ -1317,8 +1327,22 @@ return view.extend({
 					o = ss.taboption('advanced', form.Flag, 'isolate', _('Isolate Clients'), _('Prevents client-to-client communication'));
 					o.depends('mode', 'ap');
 
-					o = ss.taboption('advanced', form.Flag, 'ieee80211k', _('802.11k RRM'), _('Radio Resource Measurement - Sends beacons to assist roaming. Not all clients support this.'));
+					o = ss.taboption('advanced', form.Flag, 'ieee80211k', '802.11k 无线资源测量 (RRM)',
+						'向终端通告邻居信道报告以加速漫游选路，建议与 802.11v/r 同时开启。');
 					o.default = o.enabled;
+					o.rmempty = false;
+					o.depends('mode', 'ap');
+
+					o = ss.taboption('advanced', form.Flag, 'ieee80211v', '802.11v BSS 切换管理 (WNM)',
+						'在信号较弱时主动向终端发送 BTM 漫游切换建议，提升多 AP 漫游体验。');
+					o.default = o.enabled;
+					o.rmempty = false;
+					o.depends('mode', 'ap');
+
+					o = ss.taboption('advanced', form.Flag, 'ieee80211r', '802.11r 快速漫游 (FT)',
+						'启用快速 BSS 切换握手减少漫游断流（兼容不支持 FT 的旧设备）。');
+					o.default = o.enabled;
+					o.rmempty = false;
 					o.depends('mode', 'ap');
 
 					o = ss.taboption('advanced', form.Value, 'wpa_group_rekey', _('Time interval for rekeying GTK'), _('sec'));

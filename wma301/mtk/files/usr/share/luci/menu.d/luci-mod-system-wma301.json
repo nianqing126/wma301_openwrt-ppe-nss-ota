@@ -1,0 +1,14 @@
+{
+	"admin/system/leds": {
+		"title": "LED 与按键配置",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "system/leds"
+		},
+		"depends": {
+			"acl": [ "luci-mod-system-config" ],
+			"fs": { "/sys/class/leds": "directory" }
+		}
+	}
+}

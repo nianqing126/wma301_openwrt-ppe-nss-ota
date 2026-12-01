@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE_DIRS = {
     ("etc", "init.d"), ("etc", "uci-defaults"),
-    ("usr", "sbin"), ("usr", "libexec"),
+    ("usr", "sbin"), ("usr", "libexec"), ("etc", "rc.button"),
 }
 
 

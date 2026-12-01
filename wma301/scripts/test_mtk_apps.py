@@ -58,4 +58,51 @@ for marker in ("229 230", "237 243 245", "smp_affinity", "smp_affinity_list", "-
 smp_init_text = smp_init.read_text()
 assert "/sbin/smp.sh" in smp_init_text
 assert 'procd_add_reload_trigger "wireless"' in smp_init_text
+
+# WMA301 LED schedule, WPS physical button & mt_wifi 11k/v/r + SCS + GreenAP checks
+mtk_files = HERE / "files"
+for script in (
+    mtk_files / "etc/init.d/wma301-ledbtn",
+    mtk_files / "usr/libexec/wma301-ledbtn",
+    mtk_files / "etc/rc.button/wps",
+    mtk_files / "etc/uci-defaults/98-wma301-ledbtn",
+):
+    subprocess.run(["sh", "-n", script], check=True)
+
+menu_leds = json.loads((mtk_files / "usr/share/luci/menu.d/luci-mod-system-wma301.json").read_text())
+assert menu_leds["admin/system/leds"]["title"] == "LED 与按键配置"
+
+leds_js = (mtk_files / "www/luci-static/resources/view/system/leds.js").read_text()
+for token in ("leds_off", "led_schedule", "night_enabled", "wma301_button",
+              "short_action", "long_action", "cycle_txpower", "GridSection", "'led'"):
+    assert token in leds_js, f"missing {token} in system/leds.js"
+
+files_wifi_js = (mtk_files / "usr/share/luci-app-mtwifi-cfg/wireless-mtk.js").read_text()
+assert files_wifi_js == wifi_js, "files/ wireless-mtk.js must stay synced with application-overrides/"
+for token in ("ieee80211k", "ieee80211v", "ieee80211r", "'scs'", "'greenap'"):
+    assert token in wifi_js, f"missing {token} in wireless-mtk.js"
+
+dat_defs = json.loads((mtk_files / "usr/share/schema/mtwifi/dat-defs.json").read_text())
+assert dat_defs["VIF_CFGS"]["RRMEnable"] == "1"
+assert dat_defs["VIF_CFGS"]["WNMEnable"] == "1"
+assert dat_defs["VIF_CFGS"]["FtSupport"] == "1"
+assert dat_defs["VIF_CFGS"]["FtOnly"] == "0"
+assert dat_defs["CHIP_CFGS"]["greenap"] == ["GreenAP", "1"]
+
+dev_schema = json.loads((mtk_files / "usr/share/schema/mtwifi/wireless.device.json").read_text())
+assert {"scs", "greenap"} <= set(dev_schema["properties"])
+iface_schema = json.loads((mtk_files / "usr/share/schema/mtwifi/wireless.iface.json").read_text())
+assert {"ieee80211v", "ieee80211r"} <= set(iface_schema["properties"])
+
+converter_uc = (mtk_files / "usr/share/ucode/mtwifi/converter.uc").read_text()
+for token in ("SCSEnable", "WNMEnable", "FtSupport", "FtOnly", "RRMEnable", 'type(conf[uci_key]) == "bool"'):
+    assert token in converter_uc, f"missing {token} in converter.uc"
+
+config_uc = (mtk_files / "usr/share/ucode/mtwifi/config.uc").read_text()
+assert "sync_wnm_config" in config_uc
+
+mtwifi_uc = (mtk_files / "lib/wifi/mtwifi.uc").read_text()
+for token in ('"scs": 1', '"greenap":', '"ieee80211k": 1', '"ieee80211v": 1', '"ieee80211r": 1'):
+    assert token in mtwifi_uc, f"missing {token} in mtwifi.uc"
+
 print("PASS: vendor app selection, telemetry integration and safeguards")
