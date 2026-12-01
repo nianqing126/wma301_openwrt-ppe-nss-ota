@@ -1,4 +1,5 @@
 'use strict';
+'require baseclass';
 'require rpc';
 
 const getStatus = rpc.declare({ object: 'luci.wma301-hnat', method: 'status', expect: {} });
@@ -48,7 +49,7 @@ function contents(data) {
 	];
 }
 
-return {
-    load: function() { return L.resolveDefault(getStatus(), null); },
-    contents: contents
-};
+return baseclass.extend({
+	load: function() { return L.resolveDefault(getStatus(), null); },
+	contents: contents
+});

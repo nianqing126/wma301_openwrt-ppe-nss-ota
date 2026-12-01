@@ -32,6 +32,10 @@ for script in (turbo_init, turbo_uci, smp_init, smp_sh, smp_hotplug,
 turbo_init_text = turbo_init.read_text()
 assert 'config_get "fastpath_mh_update_nfct" "config" "fastpath_mh_update_nfct" "1"' in turbo_init_text
 assert "wma301-eqos.active" not in turbo_init_text
+turbo_rpc = (turbo / "root/usr/share/rpcd/ucode/luci.turboacc").read_text()
+assert "popen" in turbo_rpc and "from 'fs'" in turbo_rpc
+hnat_js = (HERE / "files/www/luci-static/resources/wma301/hnat.js").read_text()
+assert "'require baseclass';" in hnat_js and "return baseclass.extend(" in hnat_js
 turbo_uci_text = turbo_uci.read_text()
 assert "set_default fastpath_mh_update_nfct 1" in turbo_uci_text
 assert "set_default fastpath_mh_update_nfct 0" not in turbo_uci_text
