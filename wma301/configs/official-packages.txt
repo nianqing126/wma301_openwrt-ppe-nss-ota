@@ -17,23 +17,23 @@ luci-app-filemanager
 luci-i18n-filemanager-zh-cn
 luci-app-ttyd
 luci-i18n-ttyd-zh-cn
-luci-app-nlbwmon
-luci-i18n-nlbwmon-zh-cn
-luci-app-wifihistory
-luci-i18n-wifihistory-zh-cn
+-luci-app-nlbwmon
+-luci-i18n-nlbwmon-zh-cn
+-luci-app-wifihistory
+-luci-i18n-wifihistory-zh-cn
 luci-app-irqbalance
 luci-i18n-irqbalance-zh-cn
-luci-app-lldpd
-luci-i18n-lldpd-zh-cn
-luci-app-pbr
-luci-i18n-pbr-zh-cn
+-luci-app-lldpd
+-luci-i18n-lldpd-zh-cn
+-luci-app-pbr
+-luci-i18n-pbr-zh-cn
 luci-app-autoreboot
 luci-i18n-autoreboot-zh-cn
 
 # ImmortalWrt CPU frequency UI, CLI backend and Simplified Chinese.
-cpufreq
-luci-app-cpufreq
-luci-i18n-cpufreq-zh-cn
+-cpufreq
+-luci-app-cpufreq
+-luci-i18n-cpufreq-zh-cn
 
 # ImmortalWrt Chinese defaults (time zone, NTP and APK mirror on first boot).
 default-settings-chn
@@ -55,9 +55,9 @@ luci-app-bcp38
 luci-i18n-bcp38-zh-cn
 
 # Remote management and Wake-on-LAN.
-luci-app-wol
-etherwake
-luci-i18n-wol-zh-cn
+-luci-app-wol
+-etherwake
+-luci-i18n-wol-zh-cn
 
 # Optional services are disabled, not deleted. Remove the leading '-' to restore.
 # kmod-tun was included specifically for Tailscale and is disabled with it.
